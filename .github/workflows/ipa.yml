@@ -674,6 +674,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # iPhone 17 Pro uses the standard non-folding screen fallback.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/TensorFoldQwen4/ContentView.swift")
+          s = p.read_text()
+          a = s.index("        var divRect: CGRect = .zero")
+          b = s.index("        return FoldDisplayMetrics", a)
+          assert "proxy.reservedRegions" in s[a:b]
+          p.write_text(s[:a] + "        let divRect: CGRect = .zero\n        let occCount = 0\n" + s[b:])
+          PY
           xcodebuild -version
           bash scripts/fetch_ios_lib.sh v0.4.0
           lipo build/ios-lib/libtensorfold_qwen4_ios.a -verify_arch arm64
