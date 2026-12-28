@@ -1,10 +1,16 @@
-# TensorFold 0.7.1 · Build 9
+# TensorFold 0.7.1 · Build 10
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
+## Vorhandene Modelle
+
+„Modell automatisch laden“ ist standardmäßig aktiv. TensorFold sucht beim Start im eigenen Verzeichnis Documents/Models nach Modellpaketen und bevorzugt den letzten erfolgreichen Ladevorgang. Gibt es keinen Treffer, nimmt die App ein vorhandenes Paket. Die Auswahl wird nach erfolgreichem Laden gespeichert. Eine bewusste manuelle Entladung bleibt beim Wechsel in den Hintergrund erhalten.
+
+Ist ein Modell in einer anderen App gespeichert, kann iOS den Zugriff auf dessen Ordner verhindern. Falls der Anbieter ihn in „Dateien“ zur Auswahl freigibt, unter **Modelle → Vorhandenen Modellordner verknüpfen** den direkt über config.json liegenden, vollständig lokal verfügbaren Ordner auswählen. TensorFold speichert die Freigabe, ohne das Modell zu kopieren. „Verknüpfung lösen“ entfernt die Freigabe in der App, ohne Dateien zu löschen. Fehlt der Ordner, prüfe zuerst die bisherige Installation. Die iOS-Freigabe kann ablaufen.
+
 ## App-Symbol
 
-Das gefaltete T wird über den Xcode-Asset-Katalog eingebunden. Der separate Logo-Test enthält nur die neue Grafik auf Basis von 0.7.0 und hat eine eigene Bundle-ID. Er enthält keine Änderungen an der Chatlogik. Der optionale GitHub-Schritt für die Vorschau benötigt das zeitlich befristete Original-Artefakt von Build 7. Der Hauptbuild ist unabhängig davon.
+Das gefaltete T wird über den Xcode-Asset-Katalog eingebunden. Das optionale Logo-Update 0.7.0 (7.2) verwendet die ursprüngliche Bundle-ID und das bisherige Programm. Es enthält nur das neue Symbol. Der optionale CI-Schritt für dieses Update benötigt das zeitlich befristete Original-Artefakt von Build 7. Der Hauptbuild ist unabhängig davon.
 
 ## Chatverlauf
 
@@ -29,3 +35,4 @@ Vor dem Test die bestehenden Chats sichern. Diese Version behält die ursprüngl
 3. Verlauf nach mehreren Nachrichten zusammenfassen. Drei weitere Frage-Antwort-Paare senden, App neu öffnen und die erste der drei Zusatzfragen prüfen.
 4. Eine Kopie eines älteren Chats mit einem Anhang ohne gespeicherten Text öffnen. Das Original vor dem Test außerhalb der App aufbewahren.
 5. Eine Antwort neu erzeugen und während der Textausgabe abbrechen. Die bisherige Antwort muss auch nach dem Neustart vorhanden sein.
+6. Mehrere lokale Modelle bereitstellen, eines laden und die App erneut öffnen. Sie sollte das letzte Modell laden. Anschließend den Start mit einem über „Dateien“ verknüpften Ordner prüfen. Beim Lösen der Verknüpfung müssen die Quelldateien erhalten bleiben.

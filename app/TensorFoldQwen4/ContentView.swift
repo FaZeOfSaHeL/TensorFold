@@ -438,6 +438,39 @@ struct ProbeView: View {
     }
 }
 
+private struct ModelFolderControls: View {
+    @EnvironmentObject var engine: EngineManager
+    @State private var choosing = false
+
+    var body: some View {
+        Group {
+            if let warning = engine.modelFolderWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if engine.localModels.isEmpty {
+                Text("Schon ein Modell installiert? Öffne in „Dateien“ den Modellordner mit config.json. Bei einer separaten Test-App ist dafür einmal eine Freigabe nötig.")
+                    .font(.subheadline)
+            }
+            Button { choosing = true } label: {
+                Label("Vorhandenen Modellordner verknüpfen", systemImage: "folder.badge.plus")
+            }
+            .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url): engine.linkModelFolder(url)
+                case .failure(let error): engine.lastError = error.localizedDescription
+                }
+            }
+            if engine.hasLinkedFolder {
+                Button("Verknüpfung lösen", role: .destructive) { engine.unlinkModelFolder() }
+                Text("Die Dateien bleiben am ursprünglichen Speicherort.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(engine.isGenerating || engine.isDownloading || engine.isLoadingModel)
+    }
+}
+
 struct ModelsView: View {
     @EnvironmentObject var engine: EngineManager
     @EnvironmentObject var voice: VoiceManager
@@ -445,6 +478,21 @@ struct ModelsView: View {
     @State private var advanced = false
     @State private var lan = false
     private var installed: Bool { engine.localModels.contains { $0.name == selectedHfShortName } }
+
+    private var modelStatus: String {
+        if engine.scanningModels { return "Modelle werden gesucht" }
+        if engine.isLoadingModel { return "Modell wird geladen" }
+        if engine.loadedModelName != nil { return "Modell aktiv" }
+        return engine.localModels.isEmpty ? "Kein Modell in dieser App gefunden" : "Lokale Modelle"
+    }
+
+    private var modelDetail: String {
+        if let name = engine.loadedModelName { return name }
+        if engine.scanningModels { return "Lokale Modellordner werden geprüft." }
+        if engine.isLoadingModel { return engine.loadDetail }
+        if engine.localModels.isEmpty { return "Vorhandenen Ordner verknüpfen oder Modell hinzufügen." }
+        return "Deine Modelle sind bereits auf diesem Gerät."
+    }
 
     private var selectedHfShortName: String {
         engine.hfRepoId
@@ -463,8 +511,7 @@ struct ModelsView: View {
                     }
                 }
 
-                FoldBanner(title: engine.loadedModelName != nil ? "Modell aktiv" : (engine.localModels.isEmpty ? "Modell auswählen" : "Lokale Modelle"),
-                           detail: engine.loadedModelName ?? (engine.localModels.isEmpty ? "Lade ein Modell für lokale Chats." : "Tippe bei deinem Modell auf Laden."),
+                FoldBanner(title: modelStatus, detail: modelDetail,
                            symbol: engine.loadedModelName == nil ? "square.stack.3d.up.fill" : "checkmark.circle.fill")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 if engine.isDownloading || !engine.downloadStatus.isEmpty {
@@ -489,11 +536,7 @@ struct ModelsView: View {
                             Text("\(engine.loadStage): \(engine.loadDetail)").font(.caption)
                         }
                     }
-                    if engine.localModels.isEmpty {
-                        Text("Wähle unten ein Modell oder kopiere es in Documents/Models.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
+                    if !engine.localModels.isEmpty {
                         ForEach(engine.localModels) { m in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -511,16 +554,24 @@ struct ModelsView: View {
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    engine.deleteLocalModel(m)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
+                                if !engine.isLinkedModel(m) {
+                                    Button(role: .destructive) {
+                                        engine.deleteLocalModel(m)
+                                    } label: {
+                                        Label("Löschen", systemImage: "trash")
+                                    }
+                                    .disabled(engine.isLoadingModel || engine.isGenerating || engine.isDownloading)
                                 }
-                                .disabled(engine.isLoadingModel || engine.isGenerating)
                             }
                         }
                     }
-                    Button("Liste aktualisieren") { engine.refreshLocalModels() }
+                    if !engine.scanningModels { ModelFolderControls() }
+                    Button("Erneut nach Modellen suchen") { engine.refreshLocalModels() }
+                        .disabled(engine.scanningModels || engine.isLoadingModel || engine.isGenerating || engine.isDownloading)
+                    Toggle("Modell automatisch laden", isOn: $engine.autoLoadLastModel)
+                        .onChange(of: engine.autoLoadLastModel) { _, enabled in
+                            if enabled { engine.refreshLocalModels() }
+                        }
                 }
                 Section { DisclosureGroup("Modell konfigurieren", isExpanded: $advanced) {
                     Picker("Kontextlänge", selection: $engine.contextLength) {
@@ -559,7 +610,6 @@ struct ModelsView: View {
                         Text("192 tokens (balanced, ~448px)").tag(UInt32(192))
                         Text("256 tokens (high detail, ~512px)").tag(UInt32(256))
                     }
-                    Toggle("Letztes Modell beim Start laden", isOn: $engine.autoLoadLastModel)
                     Toggle("Kontext bei 85 % kürzen", isOn: $engine.autoCompactEnabled)
                     Toggle("OTF Q8 Decode Backbone", isOn: $engine.useQ8Backbone)
                     if engine.loadedModelName != nil {
@@ -808,10 +858,12 @@ struct ChatView: View {
                     .background(.ultraThinMaterial)
                 }
 
-                if engine.isLoadingModel {
+                if engine.scanningModels && engine.loadedModelName == nil {
+                    ProgressView("Lokale Modelle werden gesucht …").padding()
+                } else if engine.isLoadingModel {
                     VStack(spacing: 8) {
                         ProgressView(value: Double(engine.loadProgress))
-                        Text("Loading \(engine.loadDetail) (\(engine.loadStage))...")
+                        Text("Lade \(engine.loadDetail) (\(engine.loadStage)) …")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -821,7 +873,7 @@ struct ChatView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .padding()
                 } else if engine.loadedModelName == nil {
-                    FoldBanner(title: "TensorFold", detail: engine.localModels.isEmpty ? "Lade zuerst ein Modell auf dein iPhone." : "Dein Modell ist gespeichert. Lade es, um zu chatten.", symbol: "square.stack.3d.up.fill")
+                    FoldBanner(title: "TensorFold", detail: engine.localModels.isEmpty ? "Verknüpfe dein vorhandenes Modell unter „Modelle“." : "Dein Modell ist gespeichert. Lade es, um zu chatten.", symbol: "square.stack.3d.up.fill")
                         .padding(.horizontal)
                     Button("Modelle öffnen") {
                         isDraftFocused = false

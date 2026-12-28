@@ -93,13 +93,16 @@ struct ChatMessage: Identifiable {
     }
 }
 
-struct LocalModelInfo: Identifiable {
-    let id: String
-    let name: String
-    let path: URL
-    let totalBytes: UInt64
-    let fileCount: Int
-    let hasVisionShard: Bool
+// Keep access alive until the serial engine queue has closed the model.
+private final class ModelFolderAccess {
+    let url: URL
+
+    init?(_ url: URL) {
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        self.url = url
+    }
+
+    deinit { url.stopAccessingSecurityScopedResource() }
 }
 
 struct LanPackInfo: Identifiable, Decodable {
@@ -401,6 +404,15 @@ final class EngineManager: ObservableObject {
     private var isRestoringSettings = false
     private var activeThreadCreatedAt = Date()
     private var lastLoadedModelName: String?
+    private var activeFolderAccess: ModelFolderAccess?
+    private var waitingForModel = true
+    private var scanID = UUID()
+    @Published private(set) var scanningModels = false
+    @Published private(set) var hasLinkedFolder = false
+    @Published private(set) var modelFolderWarning: String?
+    private let linkedID = "external:chosen-folder"
+
+    func isLinkedModel(_ model: LocalModelInfo) -> Bool { model.id == linkedID }
     private var memoryWarningObserver: NSObjectProtocol?
     private var activeTokenBox: TokenCallbackBox?
     private var activeDownloadTask: Task<Void, Never>?
@@ -419,6 +431,7 @@ final class EngineManager: ObservableObject {
         static let temperature = "tf.temperature"
         static let autoLoadLastModel = "tf.autoLoadLastModel"
         static let autoCompactEnabled = "tf.autoCompactEnabled"
+        static let linkedFolder = "tf.linkedModelFolder.v1"
         static let lastLoadedModelName = "tf.lastLoadedModelName"
         static let lanServerURL = "tf.lanServerURL"
     }
@@ -435,7 +448,6 @@ final class EngineManager: ObservableObject {
 
     init() {
         restoreSettings()
-        refreshLocalModels()
         loadSavedThreadsOnStartup()
 
         memoryWarningObserver = NotificationCenter.default.addObserver(
@@ -448,18 +460,7 @@ final class EngineManager: ObservableObject {
             }
         }
 
-        if localModels.isEmpty {
-            selectedTab = 1
-        } else {
-            selectedTab = 2
-            if autoLoadLastModel {
-                let target = localModels.first(where: { $0.name == lastLoadedModelName })
-                    ?? (localModels.count == 1 ? localModels.first : nil)
-                if let model = target {
-                    loadModel(model)
-                }
-            }
-        }
+        refreshLocalModels(initial: true)
     }
 
     private func restoreSettings() {
@@ -676,6 +677,10 @@ final class EngineManager: ObservableObject {
                 }
             }
         case .active:
+            // Files may have arrived while TensorFold was in the background.
+            if waitingForModel && !scanningModels && handle == nil && !isLoadingModel && !isDownloading && !isGenerating {
+                refreshLocalModels()
+            }
             guard wasCacheSuspendedForBackground, !isGenerating, let h = handle else { return }
             wasCacheSuspendedForBackground = false
             logBreadcrumb("fg_resume_begin")
@@ -798,53 +803,121 @@ final class EngineManager: ObservableObject {
         }
     }
 
-    func refreshLocalModels() {
-        let fm = FileManager.default
+    private func loadPreferredModelIfNeeded() {
+        guard autoLoadLastModel, handle == nil, !isLoadingModel, !isGenerating, !isDownloading,
+              let model = ModelDiscovery.preferred(in: localModels, lastName: lastLoadedModelName)
+        else { return }
+        loadModel(model)
+    }
+
+    nonisolated private static func restoreLinkedModel(_ bookmark: Data, id: String) -> (model: LocalModelInfo, bookmark: Data)? {
+        do {
+            var stale = false
+            let url = try URL(resolvingBookmarkData: bookmark, options: [],
+                              relativeTo: nil, bookmarkDataIsStale: &stale)
+            guard let access = ModelFolderAccess(url) else { return nil }
+            defer { withExtendedLifetime(access) {} }
+            guard let model = ModelDiscovery.inspect(folder: url) else { return nil }
+            var saved = bookmark
+            if stale {
+                saved = try url.bookmarkData(options: [.minimalBookmark],
+                                             includingResourceValuesForKeys: nil, relativeTo: nil)
+            }
+            let item = LocalModelInfo(id: id, name: "Verknüpft · \(model.name)", path: url,
+                                      totalBytes: model.totalBytes, fileCount: model.fileCount,
+                                      hasVisionShard: model.hasVisionShard)
+            return (item, saved)
+        } catch { return nil }
+    }
+
+    func refreshLocalModels(autoload: Bool = true, initial: Bool = false, linking: Data? = nil) {
+        let request = UUID()
+        scanID = request
+        scanningModels = true
+        modelFolderWarning = nil
         let root = modelsRootURL
-        guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            localModels = []
+        let saved = UserDefaults.standard.data(forKey: PrefKey.linkedFolder)
+        let bookmark = linking ?? saved
+        let externalID = linkedID
+        // Model indexes can be many megabytes. Keep their decoding off the UI thread.
+        Task {
+            let (local, external) = await Task.detached(priority: .userInitiated) {
+                let models = try? ModelDiscovery.scan(root: root)
+                let linked = bookmark.flatMap { EngineManager.restoreLinkedModel($0, id: externalID) }
+                return (models, linked)
+            }.value
+            guard self.scanID == request else { return }
+            self.scanningModels = false
+            if linking != nil && external == nil {
+                self.modelFolderWarning = "Wähle den vollständigen Modellordner mit config.json, tokenizer.json und Gewichten."
+                return
+            }
+            var found = local ?? []
+            if local == nil {
+                self.modelFolderWarning = "Der lokale Modellordner ist zurzeit nicht lesbar."
+            }
+            var selection: LocalModelInfo?
+            if let external {
+                if let existing = found.first(where: { $0.path.standardizedFileURL == external.model.path.standardizedFileURL }) {
+                    selection = existing
+                } else {
+                    found.append(external.model)
+                    selection = external.model
+                }
+                if saved != external.bookmark {
+                    UserDefaults.standard.set(external.bookmark, forKey: PrefKey.linkedFolder)
+                }
+            } else if bookmark != nil {
+                self.modelFolderWarning = "Der verknüpfte Ordner ist nicht verfügbar. Bitte erneut über „Dateien“ freigeben."
+            }
+            self.hasLinkedFolder = bookmark != nil
+            self.localModels = found
+            if initial && found.isEmpty { self.selectedTab = 1 }
+            if linking != nil, let selection {
+                self.loadModel(selection)
+            } else if autoload {
+                self.loadPreferredModelIfNeeded()
+            }
+        }
+    }
+
+    func linkModelFolder(_ url: URL) {
+        guard !isLoadingModel && !isGenerating && !isDownloading && !scanningModels else { return }
+        if let local = localModels.first(where: { $0.path.standardizedFileURL == url.standardizedFileURL && !isLinkedModel($0) }) {
+            loadModel(local)
             return
         }
-        var found: [LocalModelInfo] = []
-        for dir in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            let cfg = dir.appendingPathComponent("config.json")
-            guard fm.fileExists(atPath: cfg.path) else { continue }
-            var total: UInt64 = 0
-            var count = 0
-            var hasVis = false
-            if let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) {
-                var hasFitq = false
-                for f in files {
-                    if f.lastPathComponent.hasPrefix("vision-") && f.pathExtension == "safetensors" {
-                        hasVis = true
-                    }
-                    if f.lastPathComponent == "fitq_manifest.json" {
-                        hasFitq = true
-                    }
-                    if let sz = try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-                        total += UInt64(sz)
-                        count += 1
-                    }
-                }
-                if !hasVis && hasFitq, let cfgText = try? String(contentsOf: cfg, encoding: .utf8),
-                   cfgText.contains("\"vision_config\"") {
-                    hasVis = true
-                }
-            }
-            found.append(LocalModelInfo(
-                id: dir.lastPathComponent,
-                name: dir.lastPathComponent,
-                path: dir,
-                totalBytes: total,
-                fileCount: count,
-                hasVisionShard: hasVis
-            ))
+        guard let access = ModelFolderAccess(url) else {
+            modelFolderWarning = "Kein Zugriff auf den ausgewählten Ordner. Prüfe die Freigabe in „Dateien“."
+            return
         }
-        localModels = found
+        defer { withExtendedLifetime(access) {} }
+        do {
+            let bookmark = try url.bookmarkData(options: [.minimalBookmark],
+                                                includingResourceValuesForKeys: nil, relativeTo: nil)
+            refreshLocalModels(linking: bookmark)
+        } catch {
+            modelFolderWarning = "Der Zugriff auf diesen Ordner konnte nicht gespeichert werden."
+        }
+    }
+
+    func unlinkModelFolder() {
+        guard !isGenerating && !isLoadingModel else { return }
+        if activeFolderAccess != nil { unloadModel() }
+        UserDefaults.standard.removeObject(forKey: PrefKey.linkedFolder)
+        if lastLoadedModelName?.hasPrefix("Verknüpft · ") == true {
+            lastLoadedModelName = nil
+            UserDefaults.standard.removeObject(forKey: PrefKey.lastLoadedModelName)
+        }
+        refreshLocalModels(autoload: false)
     }
 
     func deleteLocalModel(_ model: LocalModelInfo) {
-        guard !isLoadingModel && !isGenerating else { return }
+        guard !isLoadingModel && !isGenerating && !isDownloading && !scanningModels else { return }
+        guard !isLinkedModel(model), ModelDiscovery.isRemovable(model, root: modelsRootURL) else {
+            lastError = "Dieser Ordner kann hier nicht gelöscht werden."
+            return
+        }
         if loadedModelName == model.name {
             unloadModel()
         }
@@ -858,26 +931,35 @@ final class EngineManager: ObservableObject {
         } catch {
             lastError = "Delete failed: \(error.localizedDescription)"
         }
-        refreshLocalModels()
+        refreshLocalModels(autoload: false)
     }
 
     func unloadModel() {
         guard !isGenerating else { return }
+        waitingForModel = false
         let old = handle
+        let oldAccess = activeFolderAccess
+        activeFolderAccess = nil
         handle = nil
         loadedModelName = nil
         modelHasVision = false
         hasActiveConversation = false
         if let old = old {
             workQueue.async {
-                tf_qwen4_close(old)
+                withExtendedLifetime(oldAccess) { tf_qwen4_close(old) }
             }
         }
     }
 
     func loadModel(_ model: LocalModelInfo) {
         guard !isLoadingModel, !isGenerating else { return }
+        let access = isLinkedModel(model) ? ModelFolderAccess(model.path) : nil
+        if isLinkedModel(model) && access == nil {
+            modelFolderWarning = "Modellordner nicht erreichbar. Bitte erneut verknüpfen."
+            return
+        }
         unloadModel()
+        activeFolderAccess = access
         isLoadingModel = true
         lastError = nil
         loadStage = "opening"
@@ -931,7 +1013,9 @@ final class EngineManager: ObservableObject {
                     self.selectedTab = 2
                     self.refreshStats()
                 } else {
-                    self.lastError = "Load failed (\(rc)): \(errStr)"
+                    self.activeFolderAccess = nil
+                    self.selectedTab = 1
+                    self.lastError = "Modell konnte nicht geladen werden (\(rc)): \(errStr)"
                 }
             }
         }

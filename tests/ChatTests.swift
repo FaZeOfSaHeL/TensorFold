@@ -3,6 +3,7 @@ import Foundation
 @main
 struct ChatTests {
     static func main() throws {
+        try runModelTests()
         runContextTests()
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
