@@ -1,1 +1,25 @@
-# TensorFold
+# TensorFold 0.7.1 · Build 8
+
+Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## Chatverlauf
+
+- Mit **Dokumenttext im Chat speichern** lässt sich beim Anhängen der ausgelesene Text für spätere Sitzungen behalten. Die Option ist pro Dokument standardmäßig aus. Das Original wird nicht kopiert. Gekürzter Text bleibt gekürzt.
+- Bei aktivierter Option steht der Text in der lokalen Chat-JSON unter Documents/Chats. Der Ordner ist für die iOS-Dateifreigabe freigegeben. Auch ohne Textkopie können Antworten und Zusammenfassungen Inhalte wiedergeben. Der normale Markdown-Export hängt den Quelltext des Dokuments nicht an.
+- Alte Chats bleiben lesbar. Fehlende Dokumenttexte müssen erneut angehängt werden. Ein fehlender Zusammenfassungsstand führt zum erneuten Einlesen des verfügbaren Verlaufs innerhalb des Kontextlimits. Dabei können sich Inhalte wiederholen.
+- Bei Speicherproblemen bleibt der aktive Chat offen. Dateien mit Lesefehlern werden gemeldet und beim Laden nicht verändert.
+
+## Testen und bauen
+
+1. Auf macOS mit Xcode die lokalen Speichertests über bash tests/run.sh starten.
+2. Der Workflow in .github/workflows/ipa.yml führt die Tests aus, prüft die Engine und baut die unsignierte ARM64-IPA für ein echtes iPhone. Der Modell-Download ist separat.
+3. Das Artefakt TensorFold-ESign enthält TensorFoldQwen4-unsigned.ipa. Signierung und Installation erfolgen getrennt. Es werden keine privaten Signierschlüssel benötigt, um den Build zu erstellen.
+
+## Gerätetest
+
+Vor dem Test die bestehenden Chats sichern. Diese Version behält die ursprüngliche Bundle-ID. Testen lässt sie sich getrennt mit einer eigenen Test-ID beim Signieren, soweit das Signierungsprofil das unterstützt.
+
+1. Kurzen Beispieltext mit Testzahl anhängen, Speicherung einschalten und Antwort abwarten. Chat wechseln, App schließen und wieder öffnen. Erneut nach der Zahl fragen und die Antwort neu generieren.
+2. Mit ausgeschalteter Option wiederholen. Nach erneutem Laden muss ein Hinweis am Dateinamen erscheinen. Die bisherige Antwort darf bei fehlendem Anhang nicht durch einen erneuten Versuch entfernt werden.
+3. Verlauf nach mehreren Nachrichten zusammenfassen. Drei weitere Frage-Antwort-Paare senden, App neu öffnen und die erste der drei Zusatzfragen prüfen.
+4. Eine Kopie eines älteren Chats mit einem Anhang ohne gespeicherten Text öffnen. Das Original vor dem Test außerhalb der App aufbewahren.
