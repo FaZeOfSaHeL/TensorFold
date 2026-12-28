@@ -2,6 +2,10 @@ import Foundation
 
 /// Only text is replayed. Keep the original question even when an attachment is large.
 enum HistoryContext {
+    static func acceptReplacement(completed: Bool, content: String) -> Bool {
+        completed && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     struct Entry {
         let role: String
         let content: String

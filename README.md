@@ -7,6 +7,7 @@ Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 
 - Mit **Dokumenttext im Chat speichern** lässt sich beim Anhängen der ausgelesene Text für spätere Sitzungen behalten. Die Option ist pro Dokument standardmäßig aus. Das Original wird nicht kopiert. Gekürzter Text bleibt gekürzt.
 - Bei aktivierter Option steht der Text in der lokalen Chat-JSON unter Documents/Chats. Der Ordner ist für die iOS-Dateifreigabe freigegeben. Auch ohne Textkopie können Antworten und Zusammenfassungen Inhalte wiedergeben. Der normale Markdown-Export hängt den Quelltext des Dokuments nicht an.
 - Alte Chats bleiben lesbar. Fehlende Dokumenttexte müssen erneut angehängt werden. Ein fehlender Zusammenfassungsstand führt zum erneuten Einlesen des verfügbaren Verlaufs innerhalb des Kontextlimits. Dabei können sich Inhalte wiederholen.
+- Beim erneuten Generieren bleibt die letzte Antwort gespeichert, bis eine neue, nicht leere Antwort vollständig vorliegt. Bei Abbruch oder Fehler wird die vorherige Antwort wieder angezeigt.
 - Bei Speicherproblemen bleibt der aktive Chat offen. Dateien mit Lesefehlern werden gemeldet und beim Laden nicht verändert.
 
 ## Testen und bauen
@@ -23,3 +24,5 @@ Vor dem Test die bestehenden Chats sichern. Diese Version behält die ursprüngl
 2. Mit ausgeschalteter Option wiederholen. Nach erneutem Laden muss ein Hinweis am Dateinamen erscheinen. Die bisherige Antwort darf bei fehlendem Anhang nicht durch einen erneuten Versuch entfernt werden.
 3. Verlauf nach mehreren Nachrichten zusammenfassen. Drei weitere Frage-Antwort-Paare senden, App neu öffnen und die erste der drei Zusatzfragen prüfen.
 4. Eine Kopie eines älteren Chats mit einem Anhang ohne gespeicherten Text öffnen. Das Original vor dem Test außerhalb der App aufbewahren.
+
+5. Eine Antwort neu erzeugen und während der Textausgabe abbrechen. Die bisherige Antwort muss auch nach dem Neustart vorhanden sein.

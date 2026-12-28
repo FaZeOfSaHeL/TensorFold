@@ -1,6 +1,9 @@
 import Foundation
 
 func runContextTests() {
+    precondition(!HistoryContext.acceptReplacement(completed: false, content: "Abgebrochen"))
+    precondition(!HistoryContext.acceptReplacement(completed: true, content: " \n"))
+    precondition(HistoryContext.acceptReplacement(completed: true, content: "Neue Antwort"))
     typealias Entry = HistoryContext.Entry
     let question = "Was steht auf Seite drei?"
     let long = String(repeating: "Wörter 📄 ", count: 1000)

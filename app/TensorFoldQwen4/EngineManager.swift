@@ -395,6 +395,8 @@ final class EngineManager: ObservableObject {
     private var hasActiveConversation = false
     private var needsContextReplay = false
     private var compactedThroughCount = 0
+    // Keep the previous answer on disk and in memory until its replacement succeeds.
+    private var previousTurn: (user: ChatMessage, reply: ChatMessage, summary: String, through: Int)?
     private var wasCacheSuspendedForBackground = false
     private var isRestoringSettings = false
     private var activeThreadCreatedAt = Date()
@@ -585,7 +587,7 @@ final class EngineManager: ObservableObject {
 
     @discardableResult
     func persistActiveThread() -> Bool {
-        guard !messages.isEmpty else { return true }
+        guard previousTurn == nil, !messages.isEmpty else { return true }
         do {
             for idx in messages.indices where messages[idx].imageFilename == nil {
                 if let image = messages[idx].image {
@@ -1114,6 +1116,8 @@ final class EngineManager: ObservableObject {
         let doc = prevUser.document
         guard !prevUser.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
               prevUser.image != nil || doc != nil else { return }
+        guard persistActiveThread() else { return }
+        previousTurn = (prevUser, messages[userIdx + 1], compactedSummary, compactedThroughCount)
         messages.removeLast(2)
         hasActiveConversation = false
         needsContextReplay = !messages.isEmpty
@@ -1159,7 +1163,7 @@ final class EngineManager: ObservableObject {
                 messages[assistantIdx].content += " "
             }
         } else {
-            messages.append(ChatMessage(
+            messages.append(previousTurn?.user ?? ChatMessage(
                 role: "user",
                 image: image,
                 attachmentTitle: document?.filename,
@@ -1170,6 +1174,7 @@ final class EngineManager: ObservableObject {
             messages.append(ChatMessage(role: "assistant"))
         }
 
+        let replyID = messages[assistantIdx].id
         isGenerating = true
         statusBanner = image != nil ? "Encoding photo on Metal vision tower..." : ""
         lastError = nil
@@ -1188,12 +1193,28 @@ final class EngineManager: ObservableObject {
 
         // Convert UIImage to tight RGB bytes off the main thread inside our async Task.
         Task {
+            var completed = false
             self.logBreadcrumb("send_begin img=\(image != nil) doc=\(document != nil) cont=\(isContinuation)")
             defer {
                 UIApplication.shared.isIdleTimerDisabled = false
                 self.isGenerating = false
                 self.statusBanner = ""
                 self.activeTokenBox = nil
+                if let original = self.previousTurn {
+                    self.previousTurn = nil
+                    let replyText = self.messages[assistantIdx].content
+                    if !HistoryContext.acceptReplacement(completed: completed, content: replyText) {
+                        self.messages.replaceSubrange((assistantIdx - 1)...assistantIdx,
+                                                      with: [original.user, original.reply])
+                        self.compactedSummary = original.summary
+                        self.compactedThroughCount = original.through
+                        self.hasActiveConversation = false
+                        self.needsContextReplay = true
+                        if self.lastError == nil {
+                            self.lastError = "Keine neue Antwort übernommen. Die bisherige Antwort bleibt erhalten."
+                        }
+                    }
+                }
                 self.persistActiveThread()
                 self.refreshStats()
                 self.logBreadcrumb("send_end")
@@ -1310,7 +1331,8 @@ final class EngineManager: ObservableObject {
 
                 let tbox = TokenCallbackBox { chunk, isThink in
                     DispatchQueue.main.async {
-                        guard assistantIdx < self.messages.count else { return }
+                        guard assistantIdx < self.messages.count,
+                              self.messages[assistantIdx].id == replyID else { return }
                         if !self.statusBanner.isEmpty {
                             self.statusBanner = ""
                         }
@@ -1401,12 +1423,15 @@ final class EngineManager: ObservableObject {
                 aggIoMs += result.stats.expert_io_ms
                 finalMetalBytes = result.stats.metal_allocated_bytes
 
-                if result.cancelled || !useTools || round == maxToolRounds {
+                if result.cancelled { break }
+                if !useTools || round == maxToolRounds {
+                    completed = true
                     break
                 }
 
                 let parsed = ToolRuntime.parseToolCalls(from: result.rawText)
                 if parsed.calls.isEmpty {
+                    completed = true
                     break
                 }
 
