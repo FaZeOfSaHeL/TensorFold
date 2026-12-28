@@ -1,5 +1,11 @@
 # TensorFold 0.7.1 · Build 10
 
+**[IPA für ESign direkt herunterladen · 3,70 MB](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.7.1-Build10-ESign.ipa)**
+
+Die IPA ist unsigniert. Auf dem iPhone die Datei in Safari laden, in ESign importieren und dort signieren. Wer seine Modelle und Chats behalten möchte, sollte die bestehende App vor dem Update sichern, ihre Bundle-ID beibehalten und eine passende Signierung verwenden. Die bisherige App nicht löschen.
+
+SHA-256 `66f33714daf89fc4c7dc476708c10b7f75f311ce219c255bdb56148b80e6dcb7`
+
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
 ## Vorhandene Modelle
