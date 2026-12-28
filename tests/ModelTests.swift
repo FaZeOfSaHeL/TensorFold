@@ -24,7 +24,10 @@ func runModelTests() throws {
     let single = try ModelDiscovery.scan(root: root)
     precondition(single.count == 1 && single[0].name == "A" && !single[0].hasVisionShard)
     precondition(ModelDiscovery.preferred(in: single, lastName: "no longer installed")?.name == "A")
-    precondition(ModelDiscovery.isRemovable(single[0], root: root))
+    precondition(ModelDiscovery.isRemovable(single[0], root: root),
+                 "Expected safe child \(first.path) but got \(single[0].path.path)")
+    let foreign = LocalModelInfo(id: "A", name: "A", path: root, totalBytes: 0, fileCount: 0, hasVisionShard: false)
+    precondition(!ModelDiscovery.isRemovable(foreign, root: root))
     let nested = try pack("Imported/A", weights: "model.exl3")
     try write(nested, "vision-bf16.safetensors")
     let fit = try pack("B", weights: "weights.fitq")

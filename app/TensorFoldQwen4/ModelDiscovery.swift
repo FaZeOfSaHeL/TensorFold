@@ -32,8 +32,9 @@ enum ModelDiscovery {
         var result: [LocalModelInfo] = []
         func visit(_ parent: URL, prefix: String) throws {
             let children = try fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
-            for folder in children {
-                let leaf = folder.lastPathComponent
+            for child in children {
+                let leaf = child.lastPathComponent
+                let folder = parent.appendingPathComponent(leaf, isDirectory: true)
                 guard !partial(leaf), isFolder(folder) else { continue }
                 let name = prefix + leaf
                 if let info = inspect(folder: folder, name: name) { result.append(info) }
@@ -146,7 +147,12 @@ enum ModelDiscovery {
             path = path.appendingPathComponent(String(part), isDirectory: true)
             guard isFolder(path) else { return false }
         }
-        guard path.path == model.path.path, inspect(folder: path) != nil,
+        // Darwin can expose /var and /private/var for the same sandbox.
+        // Never allow a symlink as the target or accept a different directory.
+        guard isFolder(model.path),
+              path.resolvingSymlinksInPath().standardizedFileURL.path ==
+                model.path.resolvingSymlinksInPath().standardizedFileURL.path,
+              inspect(folder: path) != nil,
               let contents = try? fm.contentsOfDirectory(at: path, includingPropertiesForKeys: nil) else { return false }
         return contents.allSatisfy { url in
             let attrs = try? fm.attributesOfItem(atPath: url.path)
