@@ -1,6 +1,10 @@
-# TensorFold 0.7.1 · Build 8
+# TensorFold 0.7.1 · Build 9
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## App-Symbol
+
+Das gefaltete T wird über den Xcode-Asset-Katalog eingebunden. Der separate Logo-Test enthält nur die neue Grafik auf Basis von 0.7.0 und hat eine eigene Bundle-ID. Er enthält keine Änderungen an der Chatlogik. Der optionale GitHub-Schritt für die Vorschau benötigt das zeitlich befristete Original-Artefakt von Build 7. Der Hauptbuild ist unabhängig davon.
 
 ## Chatverlauf
 
@@ -24,5 +28,4 @@ Vor dem Test die bestehenden Chats sichern. Diese Version behält die ursprüngl
 2. Mit ausgeschalteter Option wiederholen. Nach erneutem Laden muss ein Hinweis am Dateinamen erscheinen. Die bisherige Antwort darf bei fehlendem Anhang nicht durch einen erneuten Versuch entfernt werden.
 3. Verlauf nach mehreren Nachrichten zusammenfassen. Drei weitere Frage-Antwort-Paare senden, App neu öffnen und die erste der drei Zusatzfragen prüfen.
 4. Eine Kopie eines älteren Chats mit einem Anhang ohne gespeicherten Text öffnen. Das Original vor dem Test außerhalb der App aufbewahren.
-
 5. Eine Antwort neu erzeugen und während der Textausgabe abbrechen. Die bisherige Antwort muss auch nach dem Neustart vorhanden sein.
