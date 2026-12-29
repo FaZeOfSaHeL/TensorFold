@@ -128,4 +128,3 @@ struct PythonConsoleView: View {
         dismiss()
     }
 }
-

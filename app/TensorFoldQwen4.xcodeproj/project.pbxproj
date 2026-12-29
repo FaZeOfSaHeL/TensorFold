@@ -15,6 +15,8 @@
 		AA0000080000000000000001 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000001 /* CameraPicker.swift */; };
 		AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* MarkdownMessageView.swift */; };
 		AA0000100000000000000001 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* ChatStore.swift */; };
+		AA0000680000000000000001 /* ObsidianVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000680000000000000001 /* ObsidianVault.swift */; };
+		AA0000690000000000000001 /* ObsidianView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000690000000000000001 /* ObsidianView.swift */; };
 		AA0000650000000000000001 /* DeviceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000650000000000000001 /* DeviceAccess.swift */; };
 		AA0000660000000000000001 /* LocalPythonRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000660000000000000001 /* LocalPythonRunner.swift */; };
 		AA0000670000000000000001 /* PythonConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000670000000000000001 /* PythonConsoleView.swift */; };
@@ -86,6 +88,8 @@
 		BB0000100000000000000001 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		BB0000110000000000000001 /* MarkdownMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMessageView.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+		BB0000680000000000000001 /* ObsidianVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObsidianVault.swift; sourceTree = "<group>"; };
+		BB0000690000000000000001 /* ObsidianView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObsidianView.swift; sourceTree = "<group>"; };
 		BB0000650000000000000001 /* DeviceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAccess.swift; sourceTree = "<group>"; };
 		BB0000660000000000000001 /* LocalPythonRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPythonRunner.swift; sourceTree = "<group>"; };
 		BB0000670000000000000001 /* PythonConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PythonConsoleView.swift; sourceTree = "<group>"; };
@@ -170,6 +174,8 @@
 				BB0000100000000000000001 /* CameraPicker.swift */,
 				BB0000110000000000000001 /* MarkdownMessageView.swift */,
 				BB0000120000000000000001 /* ChatStore.swift */,
+				BB0000680000000000000001 /* ObsidianVault.swift */,
+				BB0000690000000000000001 /* ObsidianView.swift */,
 				BB0000650000000000000001 /* DeviceAccess.swift */,
 				BB0000660000000000000001 /* LocalPythonRunner.swift */,
 				BB0000670000000000000001 /* PythonConsoleView.swift */,
@@ -341,6 +347,8 @@
 				AA0000080000000000000001 /* CameraPicker.swift in Sources */,
 				AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */,
 				AA0000100000000000000001 /* ChatStore.swift in Sources */,
+				AA0000680000000000000001 /* ObsidianVault.swift in Sources */,
+				AA0000690000000000000001 /* ObsidianView.swift in Sources */,
 				AA0000650000000000000001 /* DeviceAccess.swift in Sources */,
 				AA0000660000000000000001 /* LocalPythonRunner.swift in Sources */,
 				AA0000670000000000000001 /* PythonConsoleView.swift in Sources */,

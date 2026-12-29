@@ -541,6 +541,9 @@ final class EngineManager: ObservableObject {
     private var handle: OpaquePointer?
     private var hasActiveConversation = false
     private var needsContextReplay = false
+    // The local engine reuses its system prompt until the next reset.
+    private var cachedToolMode: Bool?
+    private var cachedPythonMode: Bool?
     private var compactedThroughCount = 0
     // Keep the previous answer on disk and in memory until its replacement succeeds.
     private var previousTurn: (user: ChatMessage, reply: ChatMessage, summary: String, through: Int)?
@@ -1855,11 +1858,13 @@ final class EngineManager: ObservableObject {
 
             let thinkOpen = thinking ? "<think>\n" : "<think>\n\n</think>\n\n"
             let mediaTag = (rgbPayload != nil) ? "<|vision_start|><|image_pad|><|vision_end|>" : ""
-            let needsFullReset = refreshPersonal || capabilities || document != nil || searching || !self.hasActiveConversation || self.needsContextReplay
+            let modeChanged = self.cachedToolMode != useTools || self.cachedPythonMode != python
+            let needsFullReset = modeChanged || refreshPersonal || capabilities || document != nil ||
+                searching || !self.hasActiveConversation || self.needsContextReplay
 
             var turnPrompt: String
             if needsFullReset {
-                let sys = self.buildSystemPrompt(useTools: useTools, allowWeb: allowWeb, summary: self.compactedSummary) + "\n" + personal
+                let sys = self.buildSystemPrompt(useTools: useTools && !capabilities, allowWeb: allowWeb, summary: self.compactedSummary) + "\n" + personal
                 if !priorMessagesSnapshot.isEmpty {
                     self.statusBanner = "Chat-Kontext wird geladen …"
                     turnPrompt = self.buildReplayPrompt(
@@ -1980,7 +1985,9 @@ final class EngineManager: ObservableObject {
                 }
 
                 self.hasActiveConversation = !result.cancelled
-                self.needsContextReplay = result.cancelled
+                self.cachedToolMode = useTools
+                self.cachedPythonMode = python
+                self.needsContextReplay = result.cancelled || capabilities
                 self.wasCacheSuspendedForBackground = false
                 currentReset = 0
                 currentImage = nil

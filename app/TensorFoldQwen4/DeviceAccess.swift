@@ -17,6 +17,7 @@ final class DeviceAccess: ObservableObject {
 
     @Published private(set) var mode: Mode = .ask
     @Published private(set) var folder: DeviceFolder?
+    @Published private(set) var vault: DeviceFolder?
     @Published private(set) var session = UUID()
 
     func setMode(_ value: Mode) {
@@ -30,21 +31,33 @@ final class DeviceAccess: ObservableObject {
         previous?.root.stopAccessingSecurityScopedResource()
     }
 
+    func disconnectVault() {
+        let previous = vault
+        vault = nil
+        previous?.root.stopAccessingSecurityScopedResource()
+    }
+
     func endSession() {
         session = UUID()
         disconnect()
+        disconnectVault()
         if mode == .all { mode = .ask }
     }
 
-    func connect(_ url: URL) throws {
+    func connect(_ url: URL, asVault: Bool = false) throws {
         guard mode != .off, url.isFileURL, url.startAccessingSecurityScopedResource() else {
             throw CocoaError(.fileReadNoPermission)
         }
         do {
             let grant = DeviceFolder(root: url)
             _ = try grant.checked([], directory: true)
-            disconnect()
-            folder = grant
+            if asVault {
+                disconnectVault()
+                vault = grant
+            } else {
+                disconnect()
+                folder = grant
+            }
         } catch {
             url.stopAccessingSecurityScopedResource()
             throw error
@@ -290,6 +303,10 @@ private struct DeviceAccessPanel: View {
 
     private var files: some View {
         Section {
+            NavigationLink { ObsidianView() } label: { Label("Obsidian", systemImage: "diamond") }
+            if let vault = access.vault {
+                Button("Vault trennen · " + vault.root.lastPathComponent, role: .destructive) { access.disconnectVault() }
+            }
             NavigationLink { DocumentImporterView() } label: { Label("Dateien auswählen", systemImage: "doc.badge.plus") }
                 .disabled(engine.composerDocument != nil || engine.composerImage != nil)
             Button {

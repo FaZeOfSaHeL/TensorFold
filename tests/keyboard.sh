@@ -64,6 +64,7 @@ cleanup() {
 trap cleanup EXIT
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 xcrun simctl bootstatus "$device" -b
+xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl install "$device" "$app"
 docs="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 xcrun simctl launch "$device" "$bundle" -AppleLanguages '(de)' -AppleLocale de_DE

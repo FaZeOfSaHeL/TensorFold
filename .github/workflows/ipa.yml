@@ -59,11 +59,14 @@ jobs:
         run: |
           set -euo pipefail
           sed -n '/^\/\/ MARK: Online lookup/,$p' app/TensorFoldQwen4/ToolRuntime.swift > Search.swift
+          { echo 'import Foundation'; sed -n '/^struct DeviceFolder:/,/^}/p' app/TensorFoldQwen4/DeviceAccess.swift; } > DeviceFolder.swift
           cat > Test.swift <<'END_TEST'
           import Foundation
           @main struct Tests {
            static func main() async throws {
               try runWebModeTests()
+              try runFolderTests()
+              try runObsidianTests()
               precondition(!SearchMode.offline.wants("Wetter heute"))
               precondition(SearchMode.auto.wants("Aktuelle Angebote"))
               precondition(!SearchMode.auto.wants("Erkläre die Addition"))
@@ -81,7 +84,7 @@ jobs:
            }
           }
           END_TEST
-          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift Test.swift -o SearchTests
+          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift DeviceFolder.swift tests/DeviceFolderTests.swift app/TensorFoldQwen4/ObsidianVault.swift tests/ObsidianVaultTests.swift Test.swift -o SearchTests
           ./SearchTests
           { echo 'import Foundation'; sed -n '/^enum StaticSnippet {/,/^}/p' app/TensorFoldQwen4/CodePreview.swift; } > Preview.swift
           cat >> Preview.swift <<'END_PREVIEW'

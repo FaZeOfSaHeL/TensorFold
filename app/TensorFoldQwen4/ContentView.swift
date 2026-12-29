@@ -848,7 +848,7 @@ private struct ChatScrollMetrics: Equatable {
 }
 
 private enum ChatSheet: String, Identifiable {
-    case history, queue, documents, speech, commands, knowledge, table, python, access
+    case history, queue, documents, speech, commands, knowledge, table, python, access, obsidian
     var id: String { rawValue }
 }
 
@@ -899,6 +899,7 @@ struct ChatView: View {
                     NavigationStack {
                         PythonConsoleView(code: pythonSource, originalCommand: pythonCommand).toolbar { closeSheet }
                     }
+                case .obsidian: NavigationStack { ObsidianView().toolbar { closeSheet } }
                 case .access: NavigationStack { DeviceAccessView().toolbar { closeSheet } }
                 case .knowledge: NavigationStack { KnowledgeShelfView(initialQuery: knowledgeQuery) }
                 case .table: NavigationStack { TableAnalysisView(text: tableSource).toolbar { closeSheet } }
@@ -1004,6 +1005,7 @@ struct ChatView: View {
             }
             Button { openPython() } label: { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
             if !engine.isTemporary {
+                Button { endEditing(); sheet = .obsidian } label: { Label("Obsidian", systemImage: "diamond") }
                 Button { endEditing(); sheet = .access } label: { Label("Gerätezugriff", systemImage: "iphone") }
             }
             Button { sheet = .speech } label: { Label("Sprache und Diktat", systemImage: "waveform") }
@@ -1202,7 +1204,8 @@ struct ChatView: View {
             attachmentMenu
             if !engine.isTemporary {
                 SearchControls(access: engine.deviceAccess, compact: isDraftFocused,
-                               python: { openPython() }, device: { endEditing(); sheet = .access })
+                               python: { openPython() }, device: { endEditing(); sheet = .access },
+                               obsidian: { endEditing(); sheet = .obsidian })
             }
             if !engine.usingGGUF && !engine.isRemoteMode && !engine.isGenerating {
                 Button { engine.enableThinking.toggle() } label: {
@@ -1540,6 +1543,7 @@ private struct ChatMessageRow: View {
     @EnvironmentObject var voice: VoiceManager
     @AppStorage("tf.showStats") private var showStats = false
     @State private var copied = false
+    @State private var exportReply = false
     let msg: ChatMessage
 
     private var user: Bool { msg.role == "user" }
@@ -1637,6 +1641,22 @@ private struct ChatMessageRow: View {
             }
             .disabled(voice.isListening || voice.isStarting)
             .accessibilityLabel(voice.isSpeaking ? "Vorlesen beenden" : "Antwort vorlesen")
+            if !engine.isTemporary {
+                Button { exportReply = true } label: {
+                    Image(systemName: "diamond").frame(width: 40, height: 42)
+                }
+                .accessibilityLabel("Antwort in Obsidian speichern")
+                .sheet(isPresented: $exportReply) {
+                    NavigationStack {
+                        ObsidianView(reply: msg.content)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Schließen") { exportReply = false }
+                                }
+                            }
+                    }
+                }
+            }
             if latest && !engine.isGenerating && engine.canChat {
                 Button {
                     regenerate()
@@ -1761,6 +1781,7 @@ private struct SearchControls: View {
     let compact: Bool
     let python: () -> Void
     let device: () -> Void
+    let obsidian: () -> Void
     @State private var pending: SearchMode = .offline
     @State private var consent = false
 
@@ -1799,6 +1820,7 @@ private struct SearchControls: View {
                 Button(action: python) { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
             }
             Section("iPhone") {
+                Button(action: obsidian) { Label("Obsidian", systemImage: "diamond") }
                 Button(action: device) {
                     Label("Gerätezugriff · " + access.mode.rawValue, systemImage: "iphone")
                 }
@@ -1848,4 +1870,3 @@ private struct SourceCards: View {
         }.padding(12).background(Color.foldAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
     }
 }
-

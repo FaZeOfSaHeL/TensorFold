@@ -4,7 +4,9 @@ Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 
 
 ## Neu in Build 24
 
-Im Chat öffnet der Globus das Menü für Web, Python und Gerätezugriff.
+Im Chat öffnet der Globus das Menü für Web, Python, Gerätezugriff und Obsidian.
+
+- „Obsidian“ öffnet den gewählten Vault aus der Dateien-App. Suche Markdown-Notizen nach Titel oder Pfad, prüfe die Vorschau und tippe auf „An Chat anhängen“. Über die Raute unter einer Antwort kannst du sie als neue Markdown-Datei im Unterordner „TensorFold“ speichern. Unter „Speichern“ kannst du auch das Gespräch übernehmen. Bestehende Dateien werden nicht überschrieben. Die Freigabe endet im Hintergrund. Für die Synchronisierung zwischen Geräten brauchst du deinen eigenen Obsidian-Sync oder einen anderen gemeinsamen Speicher.
 
 - „Vollzugriff“ unter Web sucht mit FreeSerp und liest bis zu sechs öffentliche HTTPS-Seiten. Fragen zu den Fähigkeiten von TensorFold bleiben lokal, sofern du keine ausdrückliche Suche verlangst. Du kannst bis zu sechs Suchbegriffe oder direkte HTTPS-Links mit `||` trennen. Keine privaten Daten eingeben. Im PC-Modus und in temporären Chats bleibt die Websuche aus.
 - Mit „Python für KI-Antworten“ kann das Modell Programme zur Prüfung vorschlagen. Öffne die Konsole direkt oder mit `/python print(6 * 7)`. Erst „Ausführen“ startet den Code auf dem iPhone. Die Umgebung startet für jeden Lauf neu, nutzt Pyodide und hat keinen direkten Geräte- oder Internetzugriff. Die Ausgabe kannst du als Textdatei an den Chat anhängen.

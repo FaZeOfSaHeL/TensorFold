@@ -35,6 +35,7 @@ struct SettingsHub: View {
                     }
                 }
                 Section("Verbindungen und Widgets") {
+                    NavigationLink { ObsidianView() } label: { Label("Obsidian", systemImage: "diamond") }
                     NavigationLink { KnowledgeShelfView() } label: { Label("Wissensablage", systemImage: "books.vertical") }
                     NavigationLink { TableAnalysisView(text: "") } label: { Label("Tabellen und Diagramme", systemImage: "chart.bar.xaxis") }
                     NavigationLink { CloudSyncView() } label: { Label("iCloud Drive und Chat-Sync", systemImage: "icloud") }

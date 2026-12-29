@@ -121,4 +121,3 @@ struct PythonWebHost: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { page }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
-
