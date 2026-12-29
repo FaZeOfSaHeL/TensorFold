@@ -37,10 +37,11 @@ struct PersonalSettings: Codable {
         guard useNotes, useSimilarity != false, !notes.isEmpty, query.count >= 3 else { return [] }
         let question = String(query.prefix(350))
         if let memory = SemanticMemory.shared, let vector = memory.embed(question) {
+            let synonyms = SemanticMemory.alternatives(question)
             var ranked = [(UUID, Float)]()
             for item in notes where !item.permanent && (item.project == nil || item.project == project) {
                 guard !Task.isCancelled else { return [] }
-                let score = SemanticMemory.cosine(vector, memory.embed(item.text))
+                let score = SemanticMemory.score(SemanticMemory.cosine(vector, memory.embed(item.text)), alternatives: synonyms, text: item.text)
                 if score >= SemanticMemory.minimum { ranked.append((item.id, score)) }
             }
             return Set(ranked.sorted { $0.1 > $1.1 }.prefix(8).map { $0.0 })

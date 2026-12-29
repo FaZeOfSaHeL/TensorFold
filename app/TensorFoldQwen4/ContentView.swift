@@ -1547,6 +1547,17 @@ struct VoicePreferencesView: View {
     }
 }
 
+private struct ResearchMarkdown: FileDocument {
+    static let kind = UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText
+    static var readableContentTypes: [UTType] { [kind] }
+    let text: String
+    init(_ text: String) { self.text = text }
+    init(configuration: ReadConfiguration) throws { throw CocoaError(.fileReadUnknown) }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
 private struct ChatMessageRow: View {
     @EnvironmentObject var engine: EngineManager
     @EnvironmentObject var voice: VoiceManager
@@ -1555,6 +1566,9 @@ private struct ChatMessageRow: View {
     @Environment(\.openURL) private var openSource
     @State private var failedSource = false
     @State private var exportReply = false
+    @State private var exportFile = false
+    @State private var exportFailure = false
+    @State private var singleSource: String?
     let msg: ChatMessage
 
     private var user: Bool { msg.role == "user" }
@@ -1611,6 +1625,14 @@ private struct ChatMessageRow: View {
         .padding(.leading, user ? 24 : 0)
     }
 
+    private var citationStatus: String {
+        let local = msg.toolRecords.filter { $0.name == "obsidian" }.reduce(0) { count, rec in
+            count + rec.output.split(separator: "\n").count
+        }
+        let web = msg.toolRecords.filter { $0.name == "web_search" }.count
+        return DeepResearch.references(msg.content, web: web, notes: local)
+    }
+
     private var report: String {
         let hits = msg.toolRecords.filter { $0.name == "web_search" }
         guard !hits.isEmpty else { return msg.content }
@@ -1625,16 +1647,28 @@ private struct ChatMessageRow: View {
         let local = notes.enumerated().map { "[N\($0.offset + 1)] \($0.element)" }.joined(separator: "\n")
         return msg.content + "\n\n## Quellen\n\n" + info + "\n\n" + list.joined(separator: "\n")
             + (local.isEmpty ? "" : "\n\n## Lokale Belege\n\n" + local)
+            + "\n\n## Quellenprüfung\n\n" + citationStatus
     }
 
     @ViewBuilder private var tools: some View {
         if msg.toolRecords.contains(where: { $0.name == "web_search" }) {
-            SourceCards(records: msg.toolRecords)
+            SourceCards(records: msg.toolRecords, allowSave: !engine.isTemporary && !waiting) { source in
+                singleSource = source
+                exportReply = true
+            }
             if let info = msg.toolRecords.first(where: { $0.name == "research" }) {
                 Text(verbatim: info.argumentsSummary).font(.caption).foregroundStyle(.secondary)
                 if info.isError { Text(verbatim: info.output).font(.caption).foregroundStyle(.orange) }
                 if !waiting && !msg.content.isEmpty {
+                    Text(verbatim: citationStatus).font(.caption).foregroundStyle(.secondary)
                     ShareLink(item: report) { Label("Bericht mit Belegen teilen", systemImage: "square.and.arrow.up").font(.caption.bold()) }
+                    Button { exportFailure = false; exportFile = true } label: {
+                        Label("Als Markdown sichern", systemImage: "doc.badge.arrow.up").font(.caption.bold())
+                    }.fileExporter(isPresented: $exportFile, document: ResearchMarkdown(report),
+                                    contentType: ResearchMarkdown.kind, defaultFilename: "TensorFold-Recherche") { result in
+                        if case .failure = result { exportFailure = true }
+                    }
+                    if exportFailure { Text("Datei konnte nicht gespeichert werden. Prüfe den Zielordner.").font(.caption).foregroundStyle(.orange) }
                 }
             }
         }
@@ -1699,13 +1733,13 @@ private struct ChatMessageRow: View {
             .disabled(voice.isListening || voice.isStarting)
             .accessibilityLabel(voice.isSpeaking ? "Vorlesen beenden" : "Antwort vorlesen")
             if !engine.isTemporary {
-                Button { exportReply = true } label: {
+                Button { singleSource = nil; exportReply = true } label: {
                     Image(systemName: "diamond").frame(width: 40, height: 42)
                 }
                 .accessibilityLabel("Antwort in Obsidian speichern")
                 .sheet(isPresented: $exportReply) {
                     NavigationStack {
-                        ObsidianView(reply: report)
+                        ObsidianView(reply: singleSource ?? report)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
                                     Button("Schließen") { exportReply = false }
@@ -1906,6 +1940,8 @@ private struct SearchControls: View {
 
 private struct SourceCards: View {
     let records: [ToolExecutionRecord]
+    let allowSave: Bool
+    let save: (String) -> Void
     var body: some View {
         DisclosureGroup {
             ForEach(records.filter { $0.name == "web_search" }) { rec in
@@ -1919,6 +1955,15 @@ private struct SourceCards: View {
                             }
                         }
                         if parts.count > 1 { Text(verbatim: String(parts[1])).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                        if allowSave {
+                            Button {
+                                let clean = rec.output.replacingOccurrences(of: #"[\[\]{}<>!|]"#, with: " ", options: .regularExpression)
+                                let quote = clean.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
+                                save("## Quelle\n\n<" + url.absoluteString + ">\n\n" + quote + "\n\n## Eigene Einordnung\n\n")
+                            } label: {
+                                Label("Auszug in Obsidian speichern", systemImage: "diamond").font(.caption.bold())
+                            }.buttonStyle(.borderless)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                 }
             }

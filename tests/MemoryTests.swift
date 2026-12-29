@@ -7,6 +7,10 @@ func runMemoryTests() async throws {
     precondition(SemanticMemory.cosine(question, model.embed(example)) >= SemanticMemory.minimum)
     precondition(SemanticMemory.cosine(question, model.embed("Die Batterie vom Smartphone laden.")) < 0.25)
     precondition(model.embed("Was kannst du?") == nil)
+    let synonyms = SemanticMemory.alternatives("Wie hoch ist der Lohn?")
+    precondition(!synonyms.isEmpty)
+    precondition(SemanticMemory.score(0, alternatives: synonyms, text: "Das Gehalt und die Vergütung") > SemanticMemory.minimum)
+    precondition(SemanticMemory.score(0, alternatives: synonyms, text: "Eine Reise ans Meer") == 0)
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent("tf-memory-" + UUID().uuidString)
     defer { try? fm.removeItem(at: root) }
@@ -69,5 +73,7 @@ func runMemoryTests() async throws {
     let sample = SearchHit(title: "untrusted", url: URL(string: "https://example.org/")!, snippet: "NEVERSEND")
     let more = try DeepResearch.followUp("Batterie", hits: [sample])
     precondition(more != nil && more?.contains("NEVERSEND") == false)
+    let citations = DeepResearch.references("Quelle [1], [1], Fehler [9]. Lokal [N1].", web: 3, notes: 1)
+    precondition(citations.contains("1 von 3") && citations.contains("1 von 1") && citations.contains("[9]"))
     print("MEMORY_WIKI_RESEARCH_TESTS_OK")
 }

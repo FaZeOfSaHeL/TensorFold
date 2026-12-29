@@ -218,8 +218,10 @@ private struct ObsidianPanel: View {
                     Toggle("Semantisches Gedächtnis", isOn: Binding(
                         get: { knowledge.semantic }, set: { knowledge.setSemantic($0) }
                     )).tint(.purple).disabled(engine.isGenerating || knowledge.working)
-                    Text("Vergleicht Themen und Begriffe mit einem eingebauten Sprachmodell. Beim ersten Mal kann das Einlesen länger dauern. Alles bleibt lokal.")
+                    Text("Vergleicht Themen, Begriffe und deutsche Synonyme auf diesem Gerät. Das erste Einlesen kann länger dauern. Die Treffer sind Vorschläge.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Text("Lokales Modell von MinishLab. Die bearbeiteten Substantivgruppen aus [OpenThesaurus](https://www.openthesaurus.de/about/download) stehen unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).")
+                        .font(.caption2).foregroundStyle(.secondary)
                     TextField("Dein Name im Wiki (optional)", text: Binding(
                         get: { knowledge.subject }, set: { knowledge.setSubject($0) }
                     )).autocorrectionDisabled().disabled(engine.isGenerating || knowledge.working)

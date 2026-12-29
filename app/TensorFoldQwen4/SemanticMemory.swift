@@ -96,6 +96,69 @@ struct SemanticMemory: Sendable {
         return vector.map { $0 / norm }
     }
 
+    // Separately licensed OpenThesaurus noun groups, packaged as a local
+    // text asset. They only affect retrieval. Never expand a web query.
+    private struct NounGroups: Sendable {
+        var groups = [[String]]()
+        var reverse = [String: [Int]]()
+        init() {
+            #if os(macOS)
+            let url = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("OpenThesaurus.txt")
+            #else
+            guard let url = Bundle.main.url(forResource: "OpenThesaurus", withExtension: "txt") else { return }
+            #endif
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+            for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+                let group = line.split(separator: " ").map(String.init)
+                guard (2...25).contains(group.count) else { continue }
+                let index = groups.count
+                groups.append(group)
+                for word in group { reverse[word, default: []].append(index) }
+            }
+        }
+    }
+    private static let nouns = NounGroups()
+    private static func plain(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "de_DE"))
+            .replacingOccurrences(of: "ß", with: "ss")
+            .replacingOccurrences(of: "ae", with: "a")
+            .replacingOccurrences(of: "oe", with: "o")
+            .replacingOccurrences(of: "ue", with: "u")
+    }
+
+    static func alternatives(_ query: String) -> [String: Bool] {
+        let terms = String(query.prefix(3200)).lowercased().split { !$0.isLetter }
+            .filter { (4...31).contains($0.count) && !common.contains(String($0)) }.map(String.init)
+        var matches = [String: Bool]()
+        let keys = Set(terms)
+        for word in terms {
+            guard let groups = nouns.reverse[word], groups.count <= 3 else { continue }
+            for group in groups {
+                for alt in nouns.groups[group] where !keys.contains(alt) && !common.contains(alt) {
+                    let token = " " + plain(alt) + " "
+                    let clear = groups.count == 1 && (nouns.reverse[alt]?.count ?? 6) <= 5
+                    matches[token] = clear || matches[token] == true
+                    if matches.count >= 42 { return matches }
+                }
+            }
+        }
+        return matches
+    }
+
+    static func score(_ value: Float, alternatives: [String: Bool], text: String, normalized: Bool = false) -> Float {
+        guard !alternatives.isEmpty, value < 0.50 else { return value }
+        let body = normalized ? text : " " + plain(String(text.prefix(4096)))
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ") + " "
+        var found = 0, strong = false
+        for (word, clear) in alternatives where body.contains(word) {
+            found += 1
+            if found >= 2 { return max(value, 0.46) }
+            if clear { strong = true }
+        }
+        if strong { return max(value, 0.365) }
+        return found > 0 && value >= 0.18 ? max(value, 0.33) : value
+    }
+
     static func cosine(_ a: [Float]?, _ b: [Float]?) -> Float {
         guard let a, let b, a.count == 256, b.count == a.count else { return 0 }
         var sum: Float = 0

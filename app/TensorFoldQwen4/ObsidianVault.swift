@@ -496,6 +496,7 @@ actor ObsidianIndex {
         let words = searchWords(query)
         let model = semantic ? SemanticMemory.shared : nil
         let question = words.isEmpty ? nil : model?.embed(query)
+        let synonyms = question == nil ? [:] : SemanticMemory.alternatives(query)
         var skipped = 0
         var count = 0
         var storage = 0
@@ -577,7 +578,7 @@ actor ObsidianIndex {
                         next[path] = entry
                     }
                     guard budget > 0, !words.isEmpty,
-                          let found = try best(entry, path: path, words: words, question: question) else { return }
+                          let found = try best(entry, path: path, words: words, question: question, synonyms: synonyms) else { return }
                     top.append(found)
                     top.sort { a, b in a.score == b.score ? a.path < b.path : a.score > b.score }
                     if top.count > 4 { top.removeLast() }
@@ -714,7 +715,7 @@ actor ObsidianIndex {
                      chunks: chunks, cost: cost + title.utf8.count + (model == nil ? 0 : 1056))
     }
 
-    private static func best(_ entry: Entry, path: String, words: [String], question: [Float]?) throws -> Candidate? {
+    private static func best(_ entry: Entry, path: String, words: [String], question: [Float]?, synonyms: [String: Bool]) throws -> Candidate? {
         let lower = path.lowercased()
         let meta = ["agents.md", "schema.md", "wiki/index.md", "wiki/log.md", "wiki/overview.md"]
         let isMeta = meta.contains(lower)
@@ -739,7 +740,8 @@ actor ObsidianIndex {
                 if !titleMatches.contains(word) { matched += 1 }
                 score += 5
             }
-            let similarity = max(heading * 0.94, SemanticMemory.cosine(question, chunk.embedding))
+            let base = max(heading * 0.94, SemanticMemory.cosine(question, chunk.embedding))
+            let similarity = synonyms.isEmpty ? base : SemanticMemory.score(base, alternatives: synonyms, text: entry.title + " " + chunk.terms, normalized: true)
             guard matched > 0 || similarity >= SemanticMemory.minimum else { continue }
             score += matched * 32 + priority
             if similarity >= SemanticMemory.minimum { score += Int(similarity * 48) }

@@ -254,12 +254,14 @@ struct NotebookFiles: Sendable {
         case "related":
             guard let memory = SemanticMemory.shared, let query = args.query, query.count <= 1200 else { throw CocoaError(.fileReadCorruptFile) }
             let question = memory.embed(query)
+            let synonyms = question == nil ? [:] : SemanticMemory.alternatives(query)
             var scores = [(String, Float)]()
             for row in try catalog().rows {
                 try Task.checkCancellation()
                 let title = ((row.path as NSString).lastPathComponent as NSString).deletingPathExtension
-                let score = max(SemanticMemory.cosine(question, memory.embed(title)) * 0.94,
+                let base = max(SemanticMemory.cosine(question, memory.embed(title)) * 0.94,
                                 SemanticMemory.cosine(question, memory.embed(row.text)))
+                let score = SemanticMemory.score(base, alternatives: synonyms, text: title + " " + String(row.text.prefix(4096)))
                 if score >= SemanticMemory.minimum { scores.append((row.path, score)) }
             }
             let paths = scores.sorted { $0.1 > $1.1 }.prefix(32).map { $0.0 }

@@ -28,6 +28,7 @@ private struct ShelfHit: Identifiable, Sendable {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         let model = semantic && !terms.isEmpty ? SemanticMemory.shared : nil
         let question = model?.embed(query)
+        let synonyms = question == nil ? [:] : SemanticMemory.alternatives(query)
         return items.compactMap { item -> ShelfHit? in
             guard !Task.isCancelled, project == nil || project == (item.project ?? "") else { return nil }
             var score = 0
@@ -40,7 +41,8 @@ private struct ShelfHit: Identifiable, Sendable {
                 if focus == nil { focus = match?.lowerBound }
             }
             if let question, let model {
-                let match = SemanticMemory.cosine(question, model.embed(item.title + " " + item.text))
+                let body = item.title + " " + String(item.text.prefix(4096))
+                let match = SemanticMemory.score(SemanticMemory.cosine(question, model.embed(body)), alternatives: synonyms, text: body)
                 if match >= SemanticMemory.minimum { score += Int(match * 5) }
             }
             guard terms.isEmpty || score > 0 else { return nil }

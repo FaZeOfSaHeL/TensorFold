@@ -145,6 +145,26 @@ enum DeepResearch {
         }
     }
 
+    static func references(_ response: String, web: Int, notes: Int) -> String {
+        // This is a structural check only. It never certifies factual support.
+        let raw = String(response.prefix(160_000))
+        guard let pattern = try? NSRegularExpression(pattern: #"\[(N?)(\d{1,5})\](?!\()"#) else { return "" }
+        var used = Set<Int>(), local = Set<Int>(), unknown = Set<String>()
+        for match in pattern.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)).prefix(1_000) {
+            guard let full = Range(match.range, in: raw), let number = Range(match.range(at: 2), in: raw),
+                  let index = Int(raw[number]) else { continue }
+            let vault = match.range(at: 1).length > 0
+            if index < 1 || index > (vault ? notes : web) {
+                if unknown.count < 16 { unknown.insert(String(raw[full])) }
+            } else if vault { local.insert(index) } else { used.insert(index) }
+        }
+        var summary = "Genannte Quellen · \(used.count) von \(web) im Web"
+        if notes > 0 { summary += " · \(local.count) von \(notes) im Vault" }
+        if !unknown.isEmpty { summary += "\nOhne Treffer in der Liste · " + unknown.sorted().joined(separator: ", ") }
+        if used.isEmpty { summary += "\nKeine passenden Nummern im Format [1] gefunden." }
+        return summary + "\nGeprüft sind die Verweisnummern. Vergleiche die Aussage mit dem Auszug."
+    }
+
     static let instructions = """
     Research brief: Write a concise, structured report in the user's language. Start with the answer.
     Compare the sources by claim, reliability and recency. Distinguish excerpts from downloaded pages.

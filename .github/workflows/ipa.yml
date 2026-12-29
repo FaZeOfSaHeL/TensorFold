@@ -61,6 +61,8 @@ jobs:
           set -euo pipefail
           exec > >(tee "$RUNNER_TEMP/obsidian-test.log") 2>&1
           python3 scripts/pack_memory.py Memory.vec
+          echo "ed1174e86a648af6125d2de54b8b665c9d25f934d72bf0968ea9d2d8864fcb32  scripts/OpenThesaurus.txt" | shasum -a 256 -c -
+          cp scripts/OpenThesaurus.txt .
           python3 scripts/pack_notebook.py Notebook.html
           cp notebook/Dashboard.base .
           sed -n '/^\/\/ MARK: Online lookup/,$p' app/TensorFoldQwen4/ToolRuntime.swift > Search.swift
@@ -141,7 +143,7 @@ jobs:
           cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
           python3 scripts/pack_python.py "$app/PythonBox.html"
           test -s "$app/PythonBox.html"
-          cp Memory.vec scripts/Memory-LICENSE.txt Notebook.html Dashboard.base "$app/"
+          cp Memory.vec scripts/Memory-LICENSE.txt OpenThesaurus.txt Notebook.html Dashboard.base "$app/"
           cp notebook/NOTICE.md "$app/Notebook-NOTICE.md"
           test -s "$app/Memory.vec"
           binary="$app/Frameworks/llama.framework/llama"
