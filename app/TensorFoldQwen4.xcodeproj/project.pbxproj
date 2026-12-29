@@ -15,6 +15,12 @@
 		AA0000080000000000000001 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000001 /* CameraPicker.swift */; };
 		AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* MarkdownMessageView.swift */; };
 		AA0000100000000000000001 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* ChatStore.swift */; };
+		AA0000550000000000000001 /* ChatCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000550000000000000001 /* ChatCommands.swift */; };
+		AA0000560000000000000001 /* CodePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000560000000000000001 /* CodePreview.swift */; };
+		AA0000570000000000000001 /* CommandCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000570000000000000001 /* CommandCenterView.swift */; };
+		AA0000580000000000000001 /* KnowledgeShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000580000000000000001 /* KnowledgeShelf.swift */; };
+		AA0000590000000000000001 /* TableAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000590000000000000001 /* TableAnalysis.swift */; };
+		AA0000600000000000000001 /* TableData.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000600000000000000001 /* TableData.swift */; };
 		AA0000440000000000000001 /* CloudHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000440000000000000001 /* CloudHistory.swift */; };
 		AA0000450000000000000001 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000450000000000000001 /* CloudSync.swift */; };
 		AA0000460000000000000001 /* GGUFSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000460000000000000001 /* GGUFSession.swift */; };
@@ -74,6 +80,12 @@
 		BB0000100000000000000001 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		BB0000110000000000000001 /* MarkdownMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMessageView.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+		BB0000550000000000000001 /* ChatCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommands.swift; sourceTree = "<group>"; };
+		BB0000560000000000000001 /* CodePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodePreview.swift; sourceTree = "<group>"; };
+		BB0000570000000000000001 /* CommandCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandCenterView.swift; sourceTree = "<group>"; };
+		BB0000580000000000000001 /* KnowledgeShelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowledgeShelf.swift; sourceTree = "<group>"; };
+		BB0000590000000000000001 /* TableAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableAnalysis.swift; sourceTree = "<group>"; };
+		BB0000600000000000000001 /* TableData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableData.swift; sourceTree = "<group>"; };
 		BB0000440000000000000001 /* CloudHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudHistory.swift; sourceTree = "<group>"; };
 		BB0000450000000000000001 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		BB0000460000000000000001 /* GGUFSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GGUFSession.swift; sourceTree = "<group>"; };
@@ -146,6 +158,12 @@
 				BB0000100000000000000001 /* CameraPicker.swift */,
 				BB0000110000000000000001 /* MarkdownMessageView.swift */,
 				BB0000120000000000000001 /* ChatStore.swift */,
+				BB0000550000000000000001 /* ChatCommands.swift */,
+				BB0000560000000000000001 /* CodePreview.swift */,
+				BB0000570000000000000001 /* CommandCenterView.swift */,
+				BB0000580000000000000001 /* KnowledgeShelf.swift */,
+				BB0000590000000000000001 /* TableAnalysis.swift */,
+				BB0000600000000000000001 /* TableData.swift */,
 				BB0000440000000000000001 /* CloudHistory.swift */,
 				BB0000450000000000000001 /* CloudSync.swift */,
 				BB0000460000000000000001 /* GGUFSession.swift */,
@@ -305,6 +323,12 @@
 				AA0000080000000000000001 /* CameraPicker.swift in Sources */,
 				AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */,
 				AA0000100000000000000001 /* ChatStore.swift in Sources */,
+				AA0000550000000000000001 /* ChatCommands.swift in Sources */,
+				AA0000560000000000000001 /* CodePreview.swift in Sources */,
+				AA0000570000000000000001 /* CommandCenterView.swift in Sources */,
+				AA0000580000000000000001 /* KnowledgeShelf.swift in Sources */,
+				AA0000590000000000000001 /* TableAnalysis.swift in Sources */,
+				AA0000600000000000000001 /* TableData.swift in Sources */,
 				AA0000440000000000000001 /* CloudHistory.swift in Sources */,
 				AA0000450000000000000001 /* CloudSync.swift in Sources */,
 				AA0000460000000000000001 /* GGUFSession.swift in Sources */,

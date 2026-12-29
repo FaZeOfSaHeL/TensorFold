@@ -9,6 +9,13 @@ Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 
 - **GitHub** erlaubt das Durchsuchen von Repositories, Textbearbeitung auf Arbeitszweigen, die Prüfung der Änderungen, Commits, Pull Requests und den Blick auf Actions. Zum Schreiben braucht die App eine eigene GitHub-Autorisierung. Verwende ein auf das gewünschte Repository beschränktes Zugriffstoken und nur die benötigten Rechte. Gib Zugangsdaten ausschließlich in das vorgesehene geschützte Eingabefeld auf deinem Gerät ein. Jede Veröffentlichung wird separat bestätigt.
 - **Widgets und Live-Aktivitäten** öffnen App-Bereiche beziehungsweise zeigen auf Wunsch Dauer und Status laufender Antworten. Keine Chattexte auf dem Sperrbildschirm. Temporäre Chats bleiben ausgenommen. Das Signierprogramm muss das Widget und das eingebettete Framework korrekt mitsignieren. Je nach Profil ist für die Erweiterung eine weitere App-ID erforderlich.
 
+## Im Chat schneller arbeiten
+
+- **Kurzbefehle** öffnet die Hilfe und die Liste der Erinnerungen. Gib /merke mit einem kurzen Fakt ein, /erinnere 10m Pause für eine lokale Erinnerung oder /web mit einer Suchfrage. Vor dem Speichern oder Absenden erscheint die gewählte Aktion zur Prüfung. /compact fasst einen ausreichend langen TensorFold-Qwen4-Chat zusammen.
+- **Lokales Wissen** ist über das Chatmenü oder /wissen verfügbar. Übernimm ausdrücklich ausgewählte Dokumentauszüge und Notizen in die lokale Sammlung. Bis zu sechs Fundstellen lassen sich mit Quellen als ein Anhang vorbereiten.
+- **Tabelle und Diagramm** verarbeitet CSV, TSV oder eingefügte Daten direkt auf dem Gerät. /diagramm öffnet die Ansicht. Wähle eine Spalte für Säulen- oder Liniengrafiken und exportiere bei Bedarf ein PNG. Prüfe bei langen Dateien den Hinweis auf gekürzte Eingaben.
+- **Vorschau** zeigt statische HTML-, CSS- und SVG-Codeblöcke ohne Skriptausführung und ohne externe Ressourcen. Der Originalcode lässt sich als Text sichern.
+
 ## Vorhandene Modelle
 
 „Modell automatisch laden“ ist standardmäßig aktiv. TensorFold sucht beim Start im eigenen Verzeichnis Documents/Models nach Modellpaketen und bevorzugt den letzten erfolgreichen Ladevorgang. Gibt es keinen Treffer, nimmt die App ein vorhandenes Paket. Die Auswahl wird nach erfolgreichem Laden gespeichert. Eine bewusste manuelle Entladung bleibt beim Wechsel in den Hintergrund erhalten.

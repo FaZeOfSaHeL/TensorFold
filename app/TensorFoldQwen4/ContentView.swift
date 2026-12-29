@@ -828,7 +828,7 @@ private struct ChatScrollMetrics: Equatable {
 }
 
 private enum ChatSheet: String, Identifiable {
-    case history, queue, documents, speech
+    case history, queue, documents, speech, commands, knowledge, table
     var id: String { rawValue }
 }
 
@@ -843,6 +843,12 @@ struct ChatView: View {
     @State private var processingPhoto = false
     @State private var isPinnedToBottom = true
     @State private var isUserScrolling = false
+    @State private var commandDraft = ""
+    @State private var originalID = UUID()
+    @State private var proposal: String?
+    @State private var tableSource = ""
+    @State private var knowledgeQuery = ""
+    @AppStorage("tf.openTimers") private var openTimers = false
     @State private var sheet: ChatSheet?
     @State private var acceptances = 0
     @State private var confirmRemote = false
@@ -867,6 +873,13 @@ struct ChatView: View {
             .sheet(item: $sheet) { selected in
                 switch selected {
                 case .history: ThreadLibraryView()
+                case .knowledge: NavigationStack { KnowledgeShelfView(initialQuery: knowledgeQuery) }
+                case .table: NavigationStack { TableAnalysisView(text: tableSource).toolbar { closeSheet } }
+                case .commands:
+                    NavigationStack {
+                        CommandCenterView(original: commandDraft, threadID: originalID, suggested: proposal)
+                            .toolbar { closeSheet }
+                    }
                 case .queue: NavigationStack { TaskQueueView().toolbar { closeSheet } }
                 case .documents: NavigationStack { DocumentImporterView().toolbar { closeSheet } }
                 case .speech: NavigationStack { VoicePreferencesView().toolbar { closeSheet } }
@@ -876,6 +889,12 @@ struct ChatView: View {
                 CameraPicker { engine.composerImage = $0 }
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
+            .onChange(of: openTimers, initial: true) { _, flag in
+                if flag && engine.isUnlocked && !engine.isTemporary && sheet == nil {
+                    openTimers = false
+                    showCommands()
+                }
+            }
             .onChange(of: showPhotoPicker) { _, presented in
                 if !presented && selectedPhotoItem == nil { resumeIfNeeded() }
             }
@@ -951,6 +970,14 @@ struct ChatView: View {
             } label: {
                 Label(engine.isTemporary ? "Temporären Chat beenden" : "Neuer temporärer Chat", systemImage: "eye.slash")
             }.disabled(engine.isGenerating || processingPhoto || (!engine.isTemporary && engine.loadedModelName == nil))
+            if !engine.isTemporary {
+                Button { showCommands() } label: { Label("Kurzbefehle und Erinnerungen", systemImage: "command") }
+                Button { knowledgeQuery = ""; sheet = .knowledge } label: { Label("Wissensablage", systemImage: "books.vertical") }
+            }
+            Button {
+                tableSource = ChatCommand.parse(engine.composerDraft)?.argument ?? engine.composerDraft
+                sheet = .table
+            } label: { Label("Tabelle und Diagramm", systemImage: "chart.bar.xaxis") }
             Button { sheet = .queue } label: {
                 Label("Aufgaben (\(engine.pendingCount))", systemImage: "list.bullet.rectangle")
             }
@@ -1090,6 +1117,7 @@ struct ChatView: View {
     private var hasText: Bool { !engine.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSubmit: Bool {
         guard !processingPhoto, !voice.isStarting, !voice.isListening else { return false }
+        if ChatCommand.parse(engine.composerDraft) != nil { return true }
         if engine.isGenerating { return !engine.isTemporary && hasText && !hasMedia }
         if engine.composerImage != nil && (engine.isRemoteMode || !engine.modelHasVision) { return false }
         return engine.canChat && (hasText || hasMedia)
@@ -1098,6 +1126,18 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 6) {
             activity
+            if !engine.isTemporary && !voice.isListening {
+                if let cmd = ChatCommand.parse(engine.composerDraft) {
+                    Button { handle(cmd) } label: {
+                        Label("Kurzbefehl \(cmd.name) öffnen", systemImage: "command").font(.caption.bold())
+                    }
+                } else if let idea = ChatCommand.suggestion(for: engine.composerDraft),
+                          !engine.preferences.notes.contains(where: { $0.text.caseInsensitiveCompare(idea) == .orderedSame }) {
+                    Button { showCommands(suggested: idea) } label: {
+                        Label("Als persönliche Notiz merken?", systemImage: "bookmark").font(.caption.bold())
+                    }
+                }
+            }
             if let img = engine.composerImage { photoPreview(img) }
             if let doc = engine.composerDocument { DocumentPreview(document: doc) }
             VStack(alignment: .leading, spacing: 5) {
@@ -1225,6 +1265,9 @@ struct ChatView: View {
                     }
                 }
             }.disabled(engine.composerImage != nil)
+            if !engine.isTemporary {
+                Button { knowledgeQuery = ""; sheet = .knowledge } label: { Label("Wissensablage", systemImage: "books.vertical") }
+            }
             Button { sheet = .documents } label: {
                 Label("Dokumente und Scans", systemImage: "doc.badge.plus")
             }.disabled(engine.composerDocument != nil)
@@ -1322,9 +1365,47 @@ struct ChatView: View {
         }
     }
 
+    private func showCommands(suggested: String? = nil) {
+        commandDraft = engine.composerDraft
+        originalID = engine.activeThreadId
+        proposal = suggested
+        isDraftFocused = false
+        sheet = .commands
+    }
+
+    private func handle(_ command: ChatCommand) {
+        isDraftFocused = false
+        guard !engine.isTemporary || command.name == "/diagramm" else {
+            engine.lastError = "Dieser Kurzbefehl ist im temporären Chat deaktiviert."
+            return
+        }
+        switch command.name {
+        case "/aufgaben", "/wissen", "/diagramm":
+            if command.name == "/diagramm" {
+                tableSource = command.argument
+                sheet = .table
+            } else {
+                knowledgeQuery = command.argument
+                engine.composerDraft = command.argument
+                sheet = command.name == "/aufgaben" ? .queue : .knowledge
+            }
+            if command.argument.isEmpty { engine.composerDraft = "" }
+        case "/hilfe":
+            if command.argument.isEmpty { engine.composerDraft = "" }
+            showCommands()
+        default:
+            if hasMedia {
+                engine.lastError = "Entferne für diesen Kurzbefehl zunächst den Anhang. Er bleibt im Entwurf."
+                return
+            }
+            showCommands()
+        }
+    }
+
     private func submit(confirmed: Bool = false) {
         guard canSubmit else { return }
         let text = engine.composerDraft
+        if let command = ChatCommand.parse(text) { handle(command); return }
         if engine.isGenerating {
             guard !hasMedia, engine.enqueuePrompt(text) else { return }
             engine.composerDraft = ""

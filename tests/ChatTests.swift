@@ -6,6 +6,8 @@ struct ChatTests {
         try runModelTests()
         try runAssistantTests()
         try runCloudTests()
+        try runTableDataTests()
+        runCommandTests()
         #if canImport(Compression)
         try runOfficeTests()
         #endif

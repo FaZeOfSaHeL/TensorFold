@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Native SwiftUI Markdown renderer for streaming LLM responses (headings, bold/italic/code, lists, quotes, tables, fenced code blocks with Copy).
 struct MarkdownMessageView: View {
@@ -128,11 +129,8 @@ struct MarkdownMessageView: View {
     }
 
     private func parseBlocks(_ raw: String) -> [Block] {
-        // Normalize stray leading/trailing whitespace and strip stray </think> if present.
-        let cleaned = raw
-            .replacingOccurrences(of: "</think>", with: "")
-            .replacingOccurrences(of: "<think>", with: "")
-            .replacingOccurrences(of: "\r\n", with: "\n")
+        // Strip model-specific markers only outside code. File export preserves fenced text.
+        let cleaned = raw.replacingOccurrences(of: "\r\n", with: "\n")
 
         let lines = cleaned.components(separatedBy: "\n")
         var blocks: [Block] = []
@@ -153,18 +151,21 @@ struct MarkdownMessageView: View {
 
         while i < lines.count {
             let line = lines[i]
+                .replacingOccurrences(of: "</think>", with: "")
+                .replacingOccurrences(of: "<think>", with: "")
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             // Fenced code block (``` or ~~~)
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 flushParagraph()
-                let fence = trimmed.hasPrefix("```") ? "```" : "~~~"
-                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                let fence = String(trimmed.prefix(while: { $0 == trimmed.first }))
+                let lang = String(trimmed.dropFirst(fence.count)).trimmingCharacters(in: .whitespaces)
                 var codeLines: [String] = []
                 i += 1
                 while i < lines.count {
                     let cl = lines[i]
-                    if cl.trimmingCharacters(in: .whitespaces).hasPrefix(fence) {
+                    let candidate = cl.trimmingCharacters(in: .whitespaces)
+                    if candidate.hasPrefix(fence) && candidate.allSatisfy({ $0 == fence.first }) {
                         i += 1
                         break
                     }
@@ -321,14 +322,39 @@ private struct CodeBlockView: View {
     let language: String
     let code: String
     @State private var copied = false
+    @State private var showPreview = false
+    @State private var export = false
+    @State private var exportFailed = false
+    @State private var snapshot = ""
+
+    private var kind: StaticSnippet.Kind? {
+        StaticSnippet.kind(language: language, text: code)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(language.isEmpty ? "code" : language)
-                    .font(.system(.caption2, design: .monospaced))
+            HStack(spacing: 8) {
+                Text(verbatim: language.isEmpty ? "Code" : String(language.prefix(32)))
+                    .font(.system(.caption, design: .monospaced)).lineLimit(1)
                     .foregroundStyle(.secondary)
-                Spacer()
+                Spacer(minLength: 0)
+                if kind != nil {
+                    Button {
+                        snapshot = code
+                        showPreview = true
+                    } label: {
+                        Label("Vorschau", systemImage: "eye").font(.caption.bold()).frame(minHeight: 40)
+                    }
+                    .disabled(code.isEmpty)
+                }
+                Button {
+                    snapshot = code
+                    export = true
+                } label: {
+                    Image(systemName: "square.and.arrow.down").frame(width: 36, height: 40)
+                }
+                .accessibilityLabel("Als Textdatei sichern")
+                .disabled(code.isEmpty)
                 Button {
                     UIPasteboard.general.string = code
                     copied = true
@@ -336,18 +362,18 @@ private struct CodeBlockView: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.caption2)
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 36, height: 40)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .accessibilityLabel(copied ? "Kopiert" : "Code kopieren")
+                .disabled(code.isEmpty)
             }
+            .buttonStyle(.borderless)
+            .font(.subheadline)
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
             .background(Color.secondary.opacity(0.14))
 
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
+                Text(verbatim: code)
                     .font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(10)
@@ -355,5 +381,17 @@ private struct CodeBlockView: View {
         }
         .background(Color.black.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .sheet(isPresented: $showPreview) {
+            if let kind { CodePreview(source: snapshot, kind: kind) }
+        }
+        .fileExporter(isPresented: $export, document: CodeTextFile(snapshot),
+                      contentType: .plainText, defaultFilename: "TensorFold-Code.txt") { result in
+            if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
+                exportFailed = true
+            }
+        }
+        .alert("Textdatei konnte nicht gespeichert werden.", isPresented: $exportFailed) {
+            Button("Schließen", role: .cancel) {}
+        }
     }
 }

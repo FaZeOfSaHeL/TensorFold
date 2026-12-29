@@ -35,6 +35,8 @@ struct SettingsHub: View {
                     }
                 }
                 Section("Verbindungen und Widgets") {
+                    NavigationLink { KnowledgeShelfView() } label: { Label("Wissensablage", systemImage: "books.vertical") }
+                    NavigationLink { TableAnalysisView(text: "") } label: { Label("Tabellen und Diagramme", systemImage: "chart.bar.xaxis") }
                     NavigationLink { CloudSyncView() } label: { Label("iCloud Drive und Chat-Sync", systemImage: "icloud") }
                     NavigationLink { GitHubWorkspaceView() } label: { Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
                     NavigationLink { WidgetPreferencesView() } label: { Label("Widgets und Live-Aktivitäten", systemImage: "rectangle.3.group") }

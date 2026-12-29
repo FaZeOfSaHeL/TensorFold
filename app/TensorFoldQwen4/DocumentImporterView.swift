@@ -126,6 +126,11 @@ struct DocumentImporterView: View {
     @State private var keep = false
     @State private var reader: Task<ReadingBatch, Never>?
     @State private var revision = UUID()
+    private var tableFiles: [String] {
+        let names = Set(batch.passages.map(\.filename))
+        return names.filter { ["csv", "tsv", "txt"].contains(($0 as NSString).pathExtension.lowercased()) }.sorted()
+    }
+
     var body: some View {
         List {
             Section {
@@ -138,6 +143,13 @@ struct DocumentImporterView: View {
                 Section("Hinweise") { Text(batch.warnings.prefix(8).joined(separator: "\n")).font(.footnote) }
             }
             if !batch.passages.isEmpty {
+                ForEach(tableFiles, id: \.self) { file in
+                    NavigationLink {
+                        TableAnalysisView(text: batch.passages.filter { $0.filename == file }.map(\.text).joined())
+                    } label: {
+                        Label("Diagramm aus \(file)", systemImage: "chart.bar.xaxis")
+                    }
+                }
                 Section {
                     TextField("Passagen nach Stichwörtern filtern", text: $query).submitLabel(.search).onSubmit { update() }
                     Button("Auszug aktualisieren") { update() }

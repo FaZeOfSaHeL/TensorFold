@@ -62,6 +62,14 @@ jobs:
           END_TEST
           xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift Test.swift -o SearchTests
           ./SearchTests
+          { echo 'import Foundation'; sed -n '/^enum StaticSnippet {/,/^}/p' app/TensorFoldQwen4/CodePreview.swift; } > Preview.swift
+          cat >> Preview.swift <<'END_PREVIEW'
+          let page = StaticSnippet.document(for: "<div onclick='bad()'>ok</div><script>bad()</script><img src='https://invalid.invalid'>", kind: .html)!
+          precondition(!page.contains("bad()") && !page.contains("invalid.invalid") && page.contains("sandbox="))
+          precondition(StaticSnippet.document(for: "@import 'bad';", kind: .css) == nil)
+          print("PREVIEW_TESTS_OK")
+          END_PREVIEW
+          xcrun --sdk macosx swift -sdk "$(xcrun --sdk macosx --show-sdk-path)" Preview.swift
           bash pc/test-trust.sh
 
       - name: Verify pinned llama.cpp and generate text from a small GGUF

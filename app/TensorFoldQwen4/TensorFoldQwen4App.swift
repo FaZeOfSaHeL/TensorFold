@@ -1,6 +1,7 @@
 import SwiftUI
 import LocalAuthentication
 import AppIntents
+import UserNotifications
 
 struct OpenTensorFoldChat: AppIntent {
     static var title: LocalizedStringResource = "Chat öffnen"
@@ -20,12 +21,17 @@ struct TensorFoldShortcuts: AppShortcutsProvider {
 
 @main
 struct TensorFoldQwen4App: App {
+    init() {
+        UNUserNotificationCenter.current().delegate = ReminderDelegate.shared
+    }
+
     @StateObject private var engine = EngineManager()
     @StateObject private var voice = VoiceManager()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("tf.theme") private var theme = "System"
     @AppStorage("tf.lock") private var protected = false
     @AppStorage("tf.openChat") private var openChat = false
+    @AppStorage("tf.openTimers") private var openTimers = false
     @State private var checking = false
 
     var body: some Scene {
@@ -52,6 +58,9 @@ struct TensorFoldQwen4App: App {
                 if open { engine.cloudSync.schedule(engine: engine) }
             }
             .onAppear { if !protected || scenePhase == .active { unlock() } }
+            .onChange(of: openTimers) { _, requested in
+                if requested && engine.isUnlocked && !engine.isTemporary { engine.selectedTab = 2 }
+            }
             .onChange(of: openChat) { _, _ in applyShortcut() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background && protected {
