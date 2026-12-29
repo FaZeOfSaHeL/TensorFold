@@ -15,6 +15,12 @@
 		AA0000080000000000000001 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000001 /* CameraPicker.swift */; };
 		AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* MarkdownMessageView.swift */; };
 		AA0000100000000000000001 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* ChatStore.swift */; };
+		AA0000440000000000000001 /* CloudHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000440000000000000001 /* CloudHistory.swift */; };
+		AA0000450000000000000001 /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000450000000000000001 /* CloudSync.swift */; };
+		AA0000460000000000000001 /* GGUFSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000460000000000000001 /* GGUFSession.swift */; };
+		AA0000470000000000000001 /* GitHubAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000470000000000000001 /* GitHubAPI.swift */; };
+		AA0000480000000000000001 /* GitHubFileEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000480000000000000001 /* GitHubFileEditor.swift */; };
+		AA0000490000000000000001 /* GitHubWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000490000000000000001 /* GitHubWorkspaceView.swift */; };
 		AA0000300000000000000001 /* AssistantState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000300000000000000001 /* AssistantState.swift */; };
 		AA0000310000000000000001 /* ChatControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000310000000000000001 /* ChatControls.swift */; };
 		AA0000320000000000000001 /* DocumentImporterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000320000000000000001 /* DocumentImporterView.swift */; };
@@ -27,7 +33,37 @@
 		AA0000130000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* Assets.xcassets */; };
 		AA0000040000000000000001 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB0000060000000000000001 /* Metal.framework */; };
 		AA0000050000000000000001 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB0000070000000000000001 /* Foundation.framework */; };
+		AA0000700000000000000001 /* FoldActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000700000000000000001 /* FoldActivity.swift */; };
+		AA0000710000000000000001 /* FoldLiveStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000710000000000000001 /* FoldLiveStatus.swift */; };
+		AA0000720000000000000001 /* FoldActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000700000000000000001 /* FoldActivity.swift */; };
+		AA0000730000000000000001 /* TensorFoldWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000730000000000000001 /* TensorFoldWidgets.swift */; };
+		AA0000740000000000000001 /* TensorFoldWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BB0000740000000000000001 /* TensorFoldWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA0000750000000000000001 /* FoldMark.png in Resources */ = {isa = PBXBuildFile; fileRef = BB0000750000000000000001 /* FoldMark.png */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		EE0000710000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EE0000020000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000700000000000000001;
+			remoteInfo = TensorFoldWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		CC0000700000000000000001 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AA0000740000000000000001 /* TensorFoldWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		BB0000010000000000000001 /* TensorFoldQwen4App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TensorFoldQwen4App.swift; sourceTree = "<group>"; };
@@ -38,6 +74,12 @@
 		BB0000100000000000000001 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		BB0000110000000000000001 /* MarkdownMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMessageView.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+		BB0000440000000000000001 /* CloudHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudHistory.swift; sourceTree = "<group>"; };
+		BB0000450000000000000001 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		BB0000460000000000000001 /* GGUFSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GGUFSession.swift; sourceTree = "<group>"; };
+		BB0000470000000000000001 /* GitHubAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubAPI.swift; sourceTree = "<group>"; };
+		BB0000480000000000000001 /* GitHubFileEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubFileEditor.swift; sourceTree = "<group>"; };
+		BB0000490000000000000001 /* GitHubWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubWorkspaceView.swift; sourceTree = "<group>"; };
 		BB0000300000000000000001 /* AssistantState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantState.swift; sourceTree = "<group>"; };
 		BB0000310000000000000001 /* ChatControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatControls.swift; sourceTree = "<group>"; };
 		BB0000320000000000000001 /* DocumentImporterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentImporterView.swift; sourceTree = "<group>"; };
@@ -54,6 +96,12 @@
 		BB0000060000000000000001 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		BB0000070000000000000001 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		BB0000990000000000000001 /* TensorFoldQwen4.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TensorFoldQwen4.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000700000000000000001 /* FoldActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldActivity.swift; sourceTree = "<group>"; };
+		BB0000710000000000000001 /* FoldLiveStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldLiveStatus.swift; sourceTree = "<group>"; };
+		BB0000720000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = TensorFoldWidgets/Info.plist; sourceTree = SOURCE_ROOT; };
+		BB0000730000000000000001 /* TensorFoldWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TensorFoldWidgets/TensorFoldWidgets.swift; sourceTree = SOURCE_ROOT; };
+		BB0000740000000000000001 /* TensorFoldWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TensorFoldWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000750000000000000001 /* FoldMark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = FoldMark.png; path = TensorFoldQwen4/Assets.xcassets/FoldMark.imageset/FoldMark.png; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +114,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000720000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -73,6 +127,7 @@
 			isa = PBXGroup;
 			children = (
 				DD0000020000000000000001 /* TensorFoldQwen4 */,
+				DD0000700000000000000001 /* TensorFoldWidgets */,
 				DD0000030000000000000001 /* Frameworks */,
 				DD0000040000000000000001 /* Products */,
 			);
@@ -82,6 +137,8 @@
 			isa = PBXGroup;
 			children = (
 				BB0000010000000000000001 /* TensorFoldQwen4App.swift */,
+				BB0000700000000000000001 /* FoldActivity.swift */,
+				BB0000710000000000000001 /* FoldLiveStatus.swift */,
 				BB0000020000000000000001 /* EngineManager.swift */,
 				BB0000030000000000000001 /* ContentView.swift */,
 				BB0000080000000000000001 /* VoiceManager.swift */,
@@ -89,6 +146,12 @@
 				BB0000100000000000000001 /* CameraPicker.swift */,
 				BB0000110000000000000001 /* MarkdownMessageView.swift */,
 				BB0000120000000000000001 /* ChatStore.swift */,
+				BB0000440000000000000001 /* CloudHistory.swift */,
+				BB0000450000000000000001 /* CloudSync.swift */,
+				BB0000460000000000000001 /* GGUFSession.swift */,
+				BB0000470000000000000001 /* GitHubAPI.swift */,
+				BB0000480000000000000001 /* GitHubFileEditor.swift */,
+				BB0000490000000000000001 /* GitHubWorkspaceView.swift */,
 				BB0000300000000000000001 /* AssistantState.swift */,
 				BB0000310000000000000001 /* ChatControls.swift */,
 				BB0000320000000000000001 /* DocumentImporterView.swift */,
@@ -119,8 +182,19 @@
 			isa = PBXGroup;
 			children = (
 				BB0000990000000000000001 /* TensorFoldQwen4.app */,
+				BB0000740000000000000001 /* TensorFoldWidgets.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		DD0000700000000000000001 /* TensorFoldWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000730000000000000001 /* TensorFoldWidgets.swift */,
+				BB0000720000000000000001 /* Info.plist */,
+				BB0000750000000000000001 /* FoldMark.png */,
+			);
+			name = TensorFoldWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -133,15 +207,32 @@
 				CC0000020000000000000001 /* Sources */,
 				CC0000010000000000000001 /* Frameworks */,
 				CC0000030000000000000001 /* Resources */,
+				CC0000700000000000000001 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				EE0000720000000000000001 /* PBXTargetDependency */,
 			);
 			name = TensorFoldQwen4;
 			productName = TensorFoldQwen4;
 			productReference = BB0000990000000000000001 /* TensorFoldQwen4.app */;
 			productType = "com.apple.product-type.application";
+		};
+		EE0000700000000000000001 /* TensorFoldWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FF0000700000000000000001 /* Build configuration list for PBXNativeTarget "TensorFoldWidgets" */;
+			buildPhases = (
+				CC0000710000000000000001 /* Sources */,
+				CC0000720000000000000001 /* Frameworks */,
+				CC0000730000000000000001 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = TensorFoldWidgets;
+			productName = TensorFoldWidgets;
+			productReference = BB0000740000000000000001 /* TensorFoldWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -155,6 +246,9 @@
 				TargetAttributes = {
 					EE0000010000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					EE0000700000000000000001 = {
+						CreatedOnToolsVersion = 26.0;
 					};
 				};
 			};
@@ -172,6 +266,7 @@
 			projectRoot = "";
 			targets = (
 				EE0000010000000000000001 /* TensorFoldQwen4 */,
+				EE0000700000000000000001 /* TensorFoldWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -185,6 +280,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000730000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000750000000000000001 /* FoldMark.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -193,6 +296,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000010000000000000001 /* TensorFoldQwen4App.swift in Sources */,
+				AA0000700000000000000001 /* FoldActivity.swift in Sources */,
+				AA0000710000000000000001 /* FoldLiveStatus.swift in Sources */,
 				AA0000020000000000000001 /* EngineManager.swift in Sources */,
 				AA0000030000000000000001 /* ContentView.swift in Sources */,
 				AA0000060000000000000001 /* VoiceManager.swift in Sources */,
@@ -200,6 +305,12 @@
 				AA0000080000000000000001 /* CameraPicker.swift in Sources */,
 				AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */,
 				AA0000100000000000000001 /* ChatStore.swift in Sources */,
+				AA0000440000000000000001 /* CloudHistory.swift in Sources */,
+				AA0000450000000000000001 /* CloudSync.swift in Sources */,
+				AA0000460000000000000001 /* GGUFSession.swift in Sources */,
+				AA0000470000000000000001 /* GitHubAPI.swift in Sources */,
+				AA0000480000000000000001 /* GitHubFileEditor.swift in Sources */,
+				AA0000490000000000000001 /* GitHubWorkspaceView.swift in Sources */,
 				AA0000300000000000000001 /* AssistantState.swift in Sources */,
 				AA0000310000000000000001 /* ChatControls.swift in Sources */,
 				AA0000320000000000000001 /* DocumentImporterView.swift in Sources */,
@@ -212,7 +323,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000710000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000720000000000000001 /* FoldActivity.swift in Sources */,
+				AA0000730000000000000001 /* TensorFoldWidgets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		EE0000720000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000700000000000000001 /* TensorFoldWidgets */;
+			targetProxy = EE0000710000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		FF0000100000000000000001 /* Debug */ = {
@@ -249,7 +377,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -261,11 +389,14 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
+				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/../build-apple/llama.xcframework/ios-arm64", );
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ltensorfold_qwen4_ios",
-					"-lobjc",
+					"-framework",
+					"llama",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -281,7 +412,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20;
+				CURRENT_PROJECT_VERSION = 21;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -293,16 +424,59 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 0.8.0;
+				MARKETING_VERSION = 0.9.0;
+				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/../build-apple/llama.xcframework/ios-arm64", );
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ltensorfold_qwen4_ios",
-					"-lobjc",
+					"-framework",
+					"llama",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = TensorFoldQwen4/BridgingHeader.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FF0000710000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 21;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TensorFoldWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 0.9.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FF0000720000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 21;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TensorFoldWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 0.9.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -324,6 +498,15 @@
 			buildConfigurations = (
 				FF0000200000000000000001 /* Debug */,
 				FF0000210000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FF0000700000000000000001 /* Build configuration list for PBXNativeTarget "TensorFoldWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FF0000710000000000000001 /* Debug */,
+				FF0000720000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

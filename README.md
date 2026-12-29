@@ -1,12 +1,13 @@
-# TensorFold 0.8.0 · Build 20
-
-[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.8.0-Build20-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52415657102)
-
-SHA-256 `92fe8a5d2d133f39303aed723bcbd36c02c9789c5846e06b8ed6903c8143680e`
-
-Sichere deine Daten vor dem Aktualisieren. Speichere die IPA direkt und öffne sie in ESign. Behalte für ein Update die bisherige Bundle-ID und dasselbe passende Signierprofil bei. Lösche die vorhandene App vorher nicht. Die IPA enthält kein Modell.
+# TensorFold 0.9.0 · Build 21
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## Neu in Build 21
+
+- **GGUF** läuft lokal über [llama.cpp b13791](https://github.com/ggml-org/llama.cpp/releases/tag/b13791). Wähle unter „Modelle“ eine einzelne vollständig geladene GGUF-Datei für Text aus oder lege sie in „Models“ ab. Bei Problemen mit Metal kannst du vor dem Laden „nur mit CPU“ wählen. Nutze kleine, vertrauenswürdige Modelle. Bildprojektoren, gesplittete Dateien und reine Embedding-Modelle sind hier nicht vorgesehen. Die Modellarchitektur und das Chatformat müssen zur Bibliothek passen. Der Kontext beträgt je nach Modell und Einstellung bis zu 8.192 Token.
+- **Chat-Synchronisierung** in „Einstellungen“ verwendet einen von dir gewählten Ordner, beispielsweise auf iCloud Drive. Du wählst Chats ausdrücklich aus. Für ein weiteres Gerät benötigst du den Ordner und den geheimen Kopplungscode. Bewahre ihn getrennt und sicher auf. Der verschlüsselte Abgleich umfasst Gesprächstexte, Titel und Projektzuordnung. Medien, Entwürfe, temporäre Chats und Modellgewichte bleiben lokal. Bei konkurrierenden Änderungen können Konfliktkopien entstehen. Der automatische Abgleich läuft im Vordergrund. Auf dem anderen Gerät müssen die Dateien heruntergeladen sein.
+- **GitHub** erlaubt das Durchsuchen von Repositories, Textbearbeitung auf Arbeitszweigen, die Prüfung der Änderungen, Commits, Pull Requests und den Blick auf Actions. Zum Schreiben braucht die App eine eigene GitHub-Autorisierung. Verwende ein auf das gewünschte Repository beschränktes Zugriffstoken und nur die benötigten Rechte. Gib Zugangsdaten ausschließlich in das vorgesehene geschützte Eingabefeld auf deinem Gerät ein. Jede Veröffentlichung wird separat bestätigt.
+- **Widgets und Live-Aktivitäten** öffnen App-Bereiche beziehungsweise zeigen auf Wunsch Dauer und Status laufender Antworten. Keine Chattexte auf dem Sperrbildschirm. Temporäre Chats bleiben ausgenommen. Das Signierprogramm muss das Widget und das eingebettete Framework korrekt mitsignieren. Je nach Profil ist für die Erweiterung eine weitere App-ID erforderlich.
 
 ## Vorhandene Modelle
 
@@ -40,7 +41,7 @@ Unter **Einstellungen → Assistent und Gedächtnis** kannst du Namen und Anweis
 
 ## Testen und bauen
 
-1. Auf macOS mit Xcode die lokalen Speichertests über bash tests/run.sh starten.
+1. Auf macOS mit Xcode die Speichertests mit bash tests/run.sh ausführen. Für lokale GGUF-Tests zuerst bash scripts/fetch_gguf.sh und danach bash tests/gguf.sh starten. Das kleine Sprachmodell dient nur dem Test und ist nicht Teil der IPA.
 2. Der Workflow in .github/workflows/ipa.yml führt die Tests aus, prüft die Engine und baut die unsignierte ARM64-IPA für ein echtes iPhone. Der Modell-Download ist separat.
 3. Das Artefakt TensorFold-ESign enthält TensorFoldQwen4-unsigned.ipa. Signierung und Installation erfolgen getrennt. Es werden keine privaten Signierschlüssel benötigt, um den Build zu erstellen.
 

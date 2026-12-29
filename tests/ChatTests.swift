@@ -5,6 +5,7 @@ struct ChatTests {
     static func main() throws {
         try runModelTests()
         try runAssistantTests()
+        try runCloudTests()
         #if canImport(Compression)
         try runOfficeTests()
         #endif

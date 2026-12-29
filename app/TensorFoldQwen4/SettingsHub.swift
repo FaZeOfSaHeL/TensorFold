@@ -34,6 +34,11 @@ struct SettingsHub: View {
                         ForEach(["System", "Hell", "Dunkel"], id: \.self) { Text($0) }
                     }
                 }
+                Section("Verbindungen und Widgets") {
+                    NavigationLink { CloudSyncView() } label: { Label("iCloud Drive und Chat-Sync", systemImage: "icloud") }
+                    NavigationLink { GitHubWorkspaceView() } label: { Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    NavigationLink { WidgetPreferencesView() } label: { Label("Widgets und Live-Aktivitäten", systemImage: "rectangle.3.group") }
+                }
                 Section("Modelle und Geräte") {
                     NavigationLink { PerformanceView() } label: { Label("Leistung und Verbrauch", systemImage: "gauge.with.dots.needle.67percent") }
                     NavigationLink { ModelComparisonView() } label: { Label("Modelle vergleichen", systemImage: "square.stack.3d.up") }
@@ -286,7 +291,7 @@ private struct ModelComparisonView: View {
         let access = path.startAccessingSecurityScopedResource()
         defer { if access { path.stopAccessingSecurityScopedResource() } }
         do {
-            let urls = try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)
+            let urls = path.pathExtension.lowercased() == "gguf" ? [path] : try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)
             var lines = [String]()
             for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -305,8 +310,8 @@ private struct ModelComparisonView: View {
 private struct VersionView: View {
     @State private var result = ""
     @State private var available: URL?
-    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 20
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.0"
+    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 21
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9.0"
     private let root = "https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/"
     var body: some View {
         Form {

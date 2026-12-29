@@ -341,6 +341,21 @@ private final class BigStackExecutor {
 @MainActor
 final class EngineManager: ObservableObject {
     let pc = PCConnection()
+    let cloudSync = CloudSync()
+    private var ggufSession: GGUFSession?
+    private var ggufStop: GGUFStop?
+    var usingGGUF: Bool { ggufSession != nil }
+
+    func commitCloudThread(_ thread: ChatThread) throws {
+        guard isUnlocked, !isGenerating, !isTemporary, !hasUnsavedChat else { throw CocoaError(.userCancelled) }
+        try chatStore.saveThread(thread)
+        allThreads.removeAll { $0.id == thread.id }
+        allThreads.insert(thread, at: 0)
+        if activeThreadId == thread.id {
+            applyLoadedThread(thread)
+            if let h = handle { workQueue.async { _ = tf_qwen4_reset(h) } }
+        }
+    }
     private var pcSubscription: AnyCancellable?
     private var responseTask: Task<Void, Never>?
     private var sessionReady = false
@@ -366,7 +381,7 @@ final class EngineManager: ObservableObject {
 
     @Published private(set) var isTemporary = false
     var isRemoteMode: Bool { pc.enabled && !isTemporary }
-    var canChat: Bool { isRemoteMode ? pc.ready : handle != nil && !isLoadingModel }
+    var canChat: Bool { isRemoteMode ? pc.ready : (handle != nil || usingGGUF) && !isLoadingModel }
     var chatModelLabel: String { isRemoteMode ? "PC · \(pc.model)" : loadedModelName ?? "Kein Modell geladen" }
     var taskRoute: String { isRemoteMode ? chatModelLabel + " · " + (pc.pairingID ?? "") : chatModelLabel }
     var pendingCount: Int { queue.items.count }
@@ -785,6 +800,7 @@ final class EngineManager: ObservableObject {
             allThreads.insert(thread, at: 0)
             UserDefaults.standard.set(thread.id.uuidString, forKey: Self.currentThreadKey)
             hasUnsavedChat = false
+            cloudSync.schedule(engine: self)
             return true
         } catch {
             // Keep the active chat in memory and leave the last good snapshot alone.
@@ -807,6 +823,7 @@ final class EngineManager: ObservableObject {
             }
         }
         refreshStats()
+        cloudSync.schedule(engine: self)
         scheduleNextPrompt()
     }
 
@@ -944,6 +961,7 @@ final class EngineManager: ObservableObject {
         case .background:
             answerPermission(false)
             persistActiveThread()
+            cloudSync.pause()
             guard !isGenerating, let h = handle else { return }
             wasCacheSuspendedForBackground = true
             logBreadcrumb("bg_suspend_begin")
@@ -955,9 +973,10 @@ final class EngineManager: ObservableObject {
                 }
             }
         case .active:
+            cloudSync.schedule(engine: self)
             scheduleNextPrompt()
             // Files may have arrived while TensorFold was in the background.
-            if waitingForModel && !scanningModels && handle == nil && !isLoadingModel && !isDownloading && !isGenerating {
+            if waitingForModel && !scanningModels && handle == nil && !usingGGUF && !isLoadingModel && !isDownloading && !isGenerating {
                 refreshLocalModels()
             }
             guard wasCacheSuspendedForBackground, !isGenerating, let h = handle else { return }
@@ -1083,7 +1102,7 @@ final class EngineManager: ObservableObject {
     }
 
     private func loadPreferredModelIfNeeded() {
-        guard !pc.enabled, autoLoadLastModel, handle == nil, !isLoadingModel, !isGenerating, !isDownloading,
+        guard !pc.enabled, autoLoadLastModel, handle == nil, !usingGGUF, !isLoadingModel, !isGenerating, !isDownloading,
               let model = ModelDiscovery.preferred(in: localModels, lastName: lastLoadedModelName)
         else { return }
         loadModel(model)
@@ -1128,7 +1147,7 @@ final class EngineManager: ObservableObject {
             guard self.scanID == request else { return }
             self.scanningModels = false
             if linking != nil && external == nil {
-                self.modelFolderWarning = "Wähle den vollständigen Modellordner mit config.json, tokenizer.json und Gewichten."
+                self.modelFolderWarning = "Wähle einen vollständigen TensorFold-Ordner oder ein lokal verfügbares, einteiliges GGUF-Textmodell."
                 return
             }
             var found = local ?? []
@@ -1194,7 +1213,7 @@ final class EngineManager: ObservableObject {
     func deleteLocalModel(_ model: LocalModelInfo) {
         guard !isLoadingModel && !isGenerating && !isDownloading && !scanningModels else { return }
         guard !isLinkedModel(model), ModelDiscovery.isRemovable(model, root: modelsRootURL) else {
-            lastError = "Dieser Ordner kann hier nicht gelöscht werden."
+            lastError = "Dieses Modell kann hier nicht gelöscht werden."
             return
         }
         if loadedModelName == model.name {
@@ -1214,10 +1233,17 @@ final class EngineManager: ObservableObject {
     }
 
     func unloadModel() {
-        guard !isGenerating else { return }
+        guard !isGenerating, !isLoadingModel else { return }
         waitingForModel = false
         let old = handle
         let oldAccess = activeFolderAccess
+        if let native = ggufSession {
+            ggufSession = nil
+            workQueue.async { withExtendedLifetime((native, oldAccess)) {} }
+        }
+        liveHud = ""
+        currentContextPos = 0
+        currentContextCapacity = 0
         activeFolderAccess = nil
         handle = nil
         loadedModelName = nil
@@ -1244,6 +1270,39 @@ final class EngineManager: ObservableObject {
         loadStage = "Öffnen"
         loadProgress = 0
         loadDetail = model.name
+
+        if model.isGGUF {
+            let requested = Int(contextLength)
+            let metal = !UserDefaults.standard.bool(forKey: "tf.ggufCPU")
+            let file = model.path
+            loadStage = "GGUF"
+            loadDetail = "Modell und Kontext werden geladen …"
+            workQueue.async {
+                let result = Result { try GGUFSession(file: file, requested: requested, metal: metal) }
+                DispatchQueue.main.async {
+                    self.isLoadingModel = false
+                    switch result {
+                    case .success(let session):
+                        self.ggufSession = session
+                        self.currentContextCapacity = UInt32(session.capacity)
+                        self.loadedModelName = model.name
+                        self.lastLoadedModelName = model.name
+                        self.persistSettings()
+                        self.modelHasVision = false
+                        self.loadProgress = 1
+                        self.loadDetail = "GGUF geladen"
+                        self.liveHud = "GGUF · \(metal ? "Metal" : "CPU") · \(session.capacity) Token"
+                        self.selectedTab = 2
+                        self.scheduleNextPrompt()
+                    case .failure(let error):
+                        self.activeFolderAccess = nil
+                        self.lastError = error.localizedDescription
+                        self.selectedTab = 1
+                    }
+                }
+            }
+            return
+        }
 
         let ctx = contextLength
         let cacheMB = expertCacheMB
@@ -1510,6 +1569,11 @@ final class EngineManager: ObservableObject {
         let remote = isRemoteMode
         if remote && image != nil { lastError = "Fotos brauchen ein lokales Bildmodell."; return }
         let hSnapshot = handle
+        let nativeGGUF = ggufSession
+        if !remote && nativeGGUF != nil && image != nil {
+            lastError = "Dieses GGUF-Modell verarbeitet nur Text. Wähle die Texterkennung für Fotos."
+            return
+        }
         let route = taskRoute
 
         let priorMessagesSnapshot = messages
@@ -1564,7 +1628,7 @@ final class EngineManager: ObservableObject {
         let project = activeProject
         let refreshPersonal = !isTemporary && preferences.useNotes && !preferences.notes.isEmpty
         let searching = !isTemporary && !remote && !isContinuation && (queuedSearch ?? searchMode).wants(trimmed)
-        let useTools = !isTemporary && toolsEnabled && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
+        let useTools = nativeGGUF == nil && !isTemporary && toolsEnabled && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
         let allowWeb = false
         let imgMaxTok = visionMaxTokens
         let docsURL = documentsURL
@@ -1605,6 +1669,7 @@ final class EngineManager: ObservableObject {
                 self.persistActiveThread()
                 self.refreshStats()
                 self.logBreadcrumb("send_end")
+                self.ggufStop = nil
                 self.responseTask = nil
                 if let job = self.jobID {
                     self.jobID = nil
@@ -1680,6 +1745,49 @@ final class EngineManager: ObservableObject {
                     completed = true
                 } catch {
                     if !Task.isCancelled { self.lastError = error.localizedDescription }
+                }
+                return
+            }
+            if let nativeGGUF {
+                let flag = GGUFStop()
+                self.ggufStop = flag
+                let baseText = self.messages[assistantIdx].content
+                let summary = String(self.compactedSummary.prefix(2000))
+                let startIndex = summary.isEmpty ? 0 : min(self.compactedThroughCount, priorMessagesSnapshot.count)
+                let turns = self.historyEntries(Array(priorMessagesSnapshot.dropFirst(startIndex).suffix(24))).map {
+                    ($0.role, $0.body(limit: 3500))
+                }
+                let question = effectiveUserPrompt
+                let started = Date()
+                self.statusBanner = "GGUF verarbeitet die Frage …"
+                let result = await self.workQueue.run {
+                    Result {
+                        try nativeGGUF.generate(system: personal + "\n" + summary, history: turns, question: question,
+                                                maxTokens: Int(maxTok), temperature: temp, stop: flag) { partial in
+                            DispatchQueue.main.async {
+                                guard self.ggufStop === flag, self.messages.indices.contains(assistantIdx),
+                                      self.messages[assistantIdx].id == replyID else { return }
+                                self.statusBanner = ""
+                                self.messages[assistantIdx].content = baseText + partial
+                            }
+                        }
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .success(let reply):
+                    let seconds = max(0.01, Date().timeIntervalSince(started))
+                    self.messages[assistantIdx].content = baseText + reply.text
+                    self.messages[assistantIdx].hitMaxOutput = reply.limited
+                    self.currentContextPos = UInt32(reply.input + reply.output)
+                    let detail = String(format: "GGUF · %d + %d Token · %.1f Token/s", reply.input, reply.output, Double(reply.output) / seconds)
+                    self.liveHud = detail
+                    self.messages[assistantIdx].statsLine = detail + (reply.dropped > 0 ? " · Kontext gekürzt" : "")
+                    voice?.feedStreamedText(reply.text)
+                    voice?.flushStreamedSpeech()
+                    completed = true
+                case .failure(let error):
+                    self.lastError = error.localizedDescription
                 }
                 return
             }
@@ -1999,6 +2107,7 @@ final class EngineManager: ObservableObject {
     }
 
     func cancelGeneration() {
+        ggufStop?.cancel()
         responseTask?.cancel()
         answerPermission(false)
         searchTask?.cancel()

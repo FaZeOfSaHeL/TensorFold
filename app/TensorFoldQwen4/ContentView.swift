@@ -441,6 +441,8 @@ struct ProbeView: View {
 private struct ModelFolderControls: View {
     @EnvironmentObject var engine: EngineManager
     @State private var choosing = false
+    @State private var choosingGGUF = false
+    @AppStorage("tf.ggufCPU") private var cpuOnly = false
 
     var body: some View {
         Group {
@@ -461,6 +463,23 @@ private struct ModelFolderControls: View {
                 case .failure(let error): engine.lastError = error.localizedDescription
                 }
             }
+            Button { choosingGGUF = true } label: {
+                Label("GGUF-Datei verknüpfen", systemImage: "doc.badge.plus")
+            }
+            .fileImporter(isPresented: $choosingGGUF, allowedContentTypes: [.data]) { result in
+                switch result {
+                case .success(let url):
+                    guard url.pathExtension.lowercased() == "gguf" else {
+                        engine.lastError = "Wähle eine einzelne GGUF-Datei."
+                        return
+                    }
+                    engine.linkModelFolder(url)
+                case .failure(let error): engine.lastError = error.localizedDescription
+                }
+            }
+            Toggle("GGUF beim Laden nur mit CPU nutzen", isOn: $cpuOnly)
+            Text("Nutze eine vollständig heruntergeladene GGUF-Textdatei aus vertrauenswürdiger Quelle. Beginne mit einem kleinen Modell. Eine neue Verknüpfung ersetzt die bisherige. Weitere GGUF-Dateien kannst du im Ordner Models ablegen.")
+                .font(.caption).foregroundStyle(.secondary)
             if engine.hasLinkedFolder {
                 Button("Verknüpfung lösen", role: .destructive) { engine.unlinkModelFolder() }
                 Text("Die Dateien bleiben am ursprünglichen Speicherort.")
@@ -543,7 +562,7 @@ struct ModelsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(m.name).font(.headline).fixedSize(horizontal: false, vertical: true)
 
-                                    Text(String(format: "%.2f GiB (%d Dateien)%@", Double(m.totalBytes) / (1024*1024*1024), m.fileCount, m.hasVisionShard ? " - Vision" : ""))
+                                    Text(String(format: "%.2f GiB (%d Dateien)%@", Double(m.totalBytes) / (1024*1024*1024), m.fileCount, m.isGGUF ? " · GGUF" : (m.hasVisionShard ? " · Vision" : "")))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -940,12 +959,12 @@ struct ChatView: View {
             if !engine.isRemoteMode {
                 Divider()
                 OutputLengthPicker()
-                if !engine.isTemporary { Toggle("Lokale Werkzeuge", isOn: $engine.toolsEnabled) }
+                if !engine.isTemporary && !engine.usingGGUF { Toggle("Lokale Werkzeuge", isOn: $engine.toolsEnabled) }
                 Toggle("Leistungsdaten anzeigen", isOn: $showStats)
                 Toggle("Kontext automatisch kürzen", isOn: $engine.autoCompactEnabled)
                 Button { engine.compactHistoryNow() } label: {
                     Label("Verlauf zusammenfassen", systemImage: "arrow.triangle.2.circlepath")
-                }.disabled(engine.isGenerating || !engine.canChat || engine.messages.count < 4)
+                }.disabled(engine.usingGGUF || engine.isGenerating || !engine.canChat || engine.messages.count < 4)
             }
             if !engine.messages.isEmpty && !engine.isGenerating {
                 Divider()
@@ -1100,7 +1119,7 @@ struct ChatView: View {
                     attachmentMenu
                     if !engine.isTemporary && !engine.isRemoteMode { SearchControls() }
                     if engine.isRemoteMode { Label("PC", systemImage: "desktopcomputer").font(.caption.weight(.medium)) }
-                    if !engine.isRemoteMode && !engine.isGenerating {
+                    if !engine.usingGGUF && !engine.isRemoteMode && !engine.isGenerating {
                         Button { engine.enableThinking.toggle() } label: {
                             Image(systemName: "brain.head.profile").frame(width: 38, height: 40)
                                 .foregroundStyle(engine.enableThinking ? Color.foldAccent : Color.secondary)

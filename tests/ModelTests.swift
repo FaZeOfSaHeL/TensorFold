@@ -86,5 +86,19 @@ func runModelTests() throws {
     precondition(normal.lastPathComponent == "config.json")
     try fm.createSymbolicLink(at: normal.appendingPathExtension("part"), withDestinationURL: first)
     precondition((try? ModelDiscovery.downloadTarget(in: packDir, name: "config.json")) == nil)
+    let gg = root.appendingPathComponent("Mini.gguf")
+    var bytes = Data(repeating: 0, count: 2048)
+    bytes.replaceSubrange(0..<4, with: "GGUF".utf8)
+    bytes[4] = 3
+    bytes[8] = 10
+    try bytes.write(to: gg)
+    try bytes.write(to: root.appendingPathComponent("Mini-00001-of-00002.gguf"))
+    try bytes.write(to: root.appendingPathComponent("mmproj-test.gguf"))
+    try Data(repeating: 0, count: 2048).write(to: root.appendingPathComponent("bad.gguf"))
+    try fm.createSymbolicLink(at: root.appendingPathComponent("Linked.gguf"), withDestinationURL: gg)
+    let ggModels = try ModelDiscovery.scan(root: root).filter { $0.isGGUF }
+    precondition(ggModels.count == 1 && ggModels[0].name == "Mini.gguf")
+    precondition(ModelDiscovery.isRemovable(ggModels[0], root: root))
+    precondition(ModelDiscovery.inspect(folder: gg)?.isGGUF == true)
     print("MODEL_TESTS_OK")
 }

@@ -63,6 +63,11 @@ jobs:
           ./SearchTests
           bash pc/test-trust.sh
 
+      - name: Verify pinned llama.cpp and generate text from a small GGUF
+        run: |
+          bash scripts/fetch_gguf.sh
+          bash tests/gguf.sh
+
       - name: Fetch TensorFold engine and compile for iPhone
         shell: bash
         run: |
@@ -80,9 +85,34 @@ jobs:
           mkdir Payload
           app=Payload/TensorFoldQwen4.app
           ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/TensorFoldQwen4.app" "$app"
-          plutil -lint "$app/Info.plist"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.8.0"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "20"
+          lib=build-apple/llama.xcframework/ios-arm64/llama.framework
+          mkdir -p "$app/Frameworks/llama.framework"
+          cp "$lib/llama" "$lib/Info.plist" "$app/Frameworks/llama.framework/"
+          cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
+          binary="$app/Frameworks/llama.framework/llama"
+          chmod 755 "$binary"
+          if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
+          lipo "$binary" -verify_arch arm64
+          otool -L "$app/TensorFoldQwen4" | grep -F '@rpath/llama.framework/llama'
+          ext="$app/PlugIns/TensorFoldWidgets.appex"
+          test -x "$ext/TensorFoldWidgets"
+          lipo "$ext/TensorFoldWidgets" -verify_arch arm64
+          plutil -lint "$app/Info.plist" "$ext/Info.plist"
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 21
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 0.9.0
+          # Sign a throwaway copy in dependency order. The IPA remains unsigned.
+          trial="$RUNNER_TEMP/SignTest.app"
+          ditto "$app" "$trial"
+          codesign -f -s - --timestamp=none "$trial/Frameworks/llama.framework"
+          codesign -f -s - --timestamp=none "$trial/PlugIns/TensorFoldWidgets.appex"
+          codesign -f -s - --timestamp=none "$trial"
+          codesign --verify --deep --strict --verbose=2 "$trial"
+          echo "NESTED_CODESIGN_TESTS_OK"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.9.0"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "21"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -94,7 +124,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 0.8.0 (20) · SHA-256'
+            echo '### TensorFold 0.9.0 (21) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

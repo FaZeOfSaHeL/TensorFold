@@ -7,6 +7,7 @@ struct LocalModelInfo: Identifiable {
     let totalBytes: UInt64
     let fileCount: Int
     let hasVisionShard: Bool
+    var isGGUF: Bool { path.pathExtension.lowercased() == "gguf" && !path.hasDirectoryPath }
 }
 
 /// Read-only preflight for TensorFold folders. The native engine still validates
@@ -81,6 +82,24 @@ enum ModelDiscovery {
 
     /// Only Models/pack and Models/wrapper/pack are eligible. Relative names
     /// survive iOS container path changes and disambiguate identical leaf names.
+    /// Single-file text models only. Native loader checks tensor compatibility.
+    static func gguf(_ file: URL, name: String? = nil) -> LocalModelInfo? {
+        guard file.isFileURL, file.pathExtension.lowercased() == "gguf",
+              validComponent(file.lastPathComponent),
+              !file.lastPathComponent.lowercased().contains("mmproj"),
+              file.lastPathComponent.range(of: #"-\d{5}-of-\d{5}\.gguf$"#, options: [.regularExpression, .caseInsensitive]) == nil,
+              let attrs = try? fm.attributesOfItem(atPath: file.path),
+              (attrs[.type] as? FileAttributeType) == .typeRegular,
+              let size = (attrs[.size] as? NSNumber)?.uint64Value, size > 1024,
+              let reader = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? reader.close() }
+        guard let header = try? reader.read(upToCount: 24), header.count == 24,
+              header.prefix(4) == Data("GGUF".utf8), [2,3].contains(header[4]),
+              header[5..<8].allSatisfy({ $0 == 0 }), header[8..<16].contains(where: { $0 != 0 }) else { return nil }
+        let title = name ?? file.lastPathComponent
+        return LocalModelInfo(id: title, name: title, path: file, totalBytes: size, fileCount: 1, hasVisionShard: false)
+    }
+
     static func scan(root: URL) throws -> [LocalModelInfo] {
         guard isFolder(root) else { throw CocoaError(.fileReadNoSuchFile) }
         var result: [LocalModelInfo] = []
@@ -88,6 +107,7 @@ enum ModelDiscovery {
             let children = try fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
             for child in children {
                 let leaf = child.lastPathComponent
+                if let file = gguf(child, name: prefix + leaf) { result.append(file); continue }
                 let folder = parent.appendingPathComponent(leaf, isDirectory: true)
                 guard !partial(leaf), isFolder(folder) else { continue }
                 let name = prefix + leaf
@@ -101,7 +121,7 @@ enum ModelDiscovery {
 
     /// Caller holds security-scoped access for the entire inspection.
     static func inspect(folder: URL) -> LocalModelInfo? {
-        inspect(folder: folder, name: folder.lastPathComponent)
+        gguf(folder) ?? inspect(folder: folder, name: folder.lastPathComponent)
     }
 
     private struct FitManifest: Decodable {
@@ -195,6 +215,17 @@ enum ModelDiscovery {
     static func isRemovable(_ model: LocalModelInfo, root: URL) -> Bool {
         let parts = model.id.split(separator: "/", omittingEmptySubsequences: false)
         guard isFolder(root), model.id == model.name, (1...2).contains(parts.count) else { return false }
+        if model.isGGUF {
+            var parent = root
+            for part in parts.dropLast() {
+                guard validComponent(String(part)) else { return false }
+                parent = parent.appendingPathComponent(String(part), isDirectory: true)
+                guard isFolder(parent) else { return false }
+            }
+            guard let last = parts.last, validComponent(String(last)) else { return false }
+            let target = parent.appendingPathComponent(String(last), isDirectory: false)
+            return gguf(target) != nil && target.resolvingSymlinksInPath().standardizedFileURL.path == model.path.resolvingSymlinksInPath().standardizedFileURL.path
+        }
         var path = root
         for part in parts {
             guard !part.isEmpty, !part.hasPrefix("."), !partial(String(part)) else { return false }

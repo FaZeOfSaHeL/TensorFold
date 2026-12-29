@@ -47,6 +47,10 @@ struct TensorFoldQwen4App: App {
                 }
             }
             .preferredColorScheme(theme == "System" ? nil : (theme == "Hell" ? .light : .dark))
+            .modifier(FoldLiveStatus(engine: engine))
+            .onChange(of: engine.isUnlocked) { _, open in
+                if open { engine.cloudSync.schedule(engine: engine) }
+            }
             .onAppear { if !protected || scenePhase == .active { unlock() } }
             .onChange(of: openChat) { _, _ in applyShortcut() }
             .onChange(of: scenePhase) { _, phase in
