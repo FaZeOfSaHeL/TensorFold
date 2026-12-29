@@ -28,5 +28,9 @@ func runCommandTests() {
     precondition(ChatCommand.parse("/python print(5)")?.argument == "print(5)")
     precondition(ChatCommand.parse("/python\nfor i in range(3):\n    print(i)")?.argument == "for i in range(3):\n    print(i)")
     precondition(ChatCommand.parse("/python3rd") == nil)
+    precondition(ChatCommand.parse("/notiz Mein Entwurf")?.argument == "Mein Entwurf")
+    precondition(ChatCommand.parse("/obsidian Konferenz")?.argument == "Konferenz")
+    precondition(ChatCommand.parse("/projekte")?.name == "/projekte")
+    precondition(ChatCommand.parse("/woche")?.name == "/woche")
     print("COMMAND_TESTS_OK")
 }

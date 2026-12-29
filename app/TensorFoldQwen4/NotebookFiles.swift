@@ -136,15 +136,24 @@ struct NotebookFiles: Sendable {
               (1...2).contains(next.count), next.allSatisfy({ !$0.contains(where: { $0.isNewline }) && $0.utf8.count <= 8000 }) else {
             throw CocoaError(.fileWriteNoPermission)
         }
-        var rows = current.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        guard rows.indices.contains(at) else { throw CocoaError(.fileReadCorruptFile) }
-        let suffix = ""
-        guard rows[at] == previous + suffix else { throw CocoaError(.fileReadCorruptFile) }
-        if args.kind == "status" {
-            guard next.count == 1, at > 0, at < 150, rows[0].trimmingCharacters(in: .newlines) == "---",
-                  !rows[1..<at].contains(where: { $0.trimmingCharacters(in: .newlines) == "---" }),
-                  previous.range(of: #"(?i)^status\s*:"#, options: .regularExpression) != nil,
-                  ["status: active","status: partial","status: unconfirmed","status: archived"].contains(next[0]) else {
+        // Preserve the original BOM and mixed line endings outside the edited line.
+        let bom = current.hasPrefix("\u{FEFF}") ? "\u{FEFF}" : ""
+        let original = String(current.dropFirst(bom.count))
+        var bytes = Data(original.utf8)
+        let lines = bytes.split(separator: 10, omittingEmptySubsequences: false)
+        guard lines.indices.contains(at) else { throw CocoaError(.fileReadCorruptFile) }
+        let affected = lines[at]
+        let suffix = affected.last == 13 ? "\r" : ""
+        guard String(decoding: affected, as: UTF8.self) == previous + suffix else { throw CocoaError(.fileReadCorruptFile) }
+        if args.kind == "status" || args.kind == "confidence" {
+            let confidence = args.kind == "confidence"
+            let pattern = confidence ? #"(?i)^confidence\s*:"# : #"(?i)^status\s*:"#
+            let permitted = confidence ? ["confidence: confirmed", "confidence: mixed", "confidence: impression", "confidence: unconfirmed"] : ["status: active","status: partial","status: unconfirmed","status: archived"]
+            let rows = lines.prefix(151).map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard next.count == 1, at > 0, at < 150, rows[0] == "---",
+                  let end = rows.dropFirst().firstIndex(of: "---"), at < end,
+                  previous.range(of: pattern, options: .regularExpression) != nil,
+                  permitted.contains(next[0]) else {
                 throw CocoaError(.fileWriteNoPermission)
             }
         } else {
@@ -160,8 +169,10 @@ struct NotebookFiles: Sendable {
                          previous.replacingOccurrences(of: pattern, with: "DATE", options: .regularExpression)) else { throw CocoaError(.fileWriteNoPermission) }
             }
         }
-        rows.replaceSubrange(at...at, with: next.map { $0 + suffix })
-        return rows.joined(separator: current.contains("\r\n") ? "\r\n" : "\n")
+        let separator = !suffix.isEmpty || (at == lines.count - 1 && original.contains("\r\n")) ? "\r\n" : "\n"
+        let replacement = next.joined(separator: separator) + suffix
+        bytes.replaceSubrange(affected.startIndex..<affected.endIndex, with: replacement.utf8)
+        return bom + String(decoding: bytes, as: UTF8.self)
     }
     private func save(_ args: NotebookRequest) throws -> String {
         guard let kind = args.kind, ["base","canvas","md","daily","weekly"].contains(kind),

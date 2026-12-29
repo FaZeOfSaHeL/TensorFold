@@ -1,4 +1,4 @@
-# TensorFold 1.0.0 · Build 26
+# TensorFold 1.0.1 · Build 27
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
@@ -8,6 +8,31 @@ Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 
 - Für eine einzelne Recherche gib `/deep Frage` ein. Im Globusmenü bleibt **Deep Research** bis zum Umschalten oder Neustart aktiv. Die Recherche erstellt Suchvarianten aus deiner öffentlichen Anfrage, prüft Lücken und liest bis zu acht HTTPS-Seiten. Treffer ohne lesbaren Seitentext sind gekennzeichnet. Die Quellen stehen am Bericht. Der mobile PC-Modus und temporäre Chats bleiben offline. Nur bei ausdrücklicher Auswahl vergleicht das lokale Modell die Ergebnisse auch mit Obsidian.
 - **Wiki-Pflege** prüft beim lokalen Abruf und beim Öffnen Links, mögliche Widersprüche, Quellen und neue oder geänderte Dateien in Raw (Markdown, TXT), TensorFold und Output (Markdown). Jede Freigabe beginnt mit einer Vorschau. Die optionale automatische Übernahme gilt nur für den gewählten Vault. Neue Quellen erhalten eine gekennzeichnete, ungeprüfte Textauswahl unter Wiki/sources und Ergänzungen in index.md, overview.md und log.md. Manuell belegte Quellen werden übersprungen. Textvergleiche sind Hinweise. Die Prüfung umfasst pro Durchlauf bis zu 8.192 Dateien mit insgesamt 32 MiB, höchstens 2 MiB pro Datei und 24 Eingänge zum Eintragen. Originaldateien bleiben erhalten. Bei gemeinsamem Speicher empfiehlt sich die automatische Übernahme auf einem Gerät. Synchronisierung und Sicherung des Vaults erfolgen separat.
 - Das eingebettete Modell basiert auf [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) von MinishLab. Das Buildskript `scripts/pack_memory.py` prüft die beiden Originaldateien, nutzt ein normalisiertes Vokabular und quantisiert die Vektoren auf vier Bit. Bei einem manuellen Build Memory.vec zusammen mit [Memory-LICENSE.txt](scripts/Memory-LICENSE.txt) vor dem Signieren in das App-Bundle kopieren.
+
+## Mit dem Obsidian-Dashboard arbeiten
+
+Öffne **Globus → Obsidian → Dashboard** beim gewünschten Vault oder gib `/obsidian` im normalen Chat ein. Mehrere Ordner lassen sich getrennt öffnen. Ein Beispiel für eine gespeicherte Suche ist `/obsidian path:"Wiki" task-todo:Test`.
+
+| Vorhaben | So geht es |
+| --- | --- |
+| Etwas festhalten | `/notiz Text` öffnet einen Entwurf. Wähle eine Vorlage oder übernimm Diktat, Foto, Dokument, Scan oder Skizze. Lege unter **Arbeitsbereich und Schnellzugriffe** deine Startansicht, vier Vorlagen und fünf Markdown-Tasten fest. |
+| Webseite sichern | `/notiz https://example.org` trägt die Adresse im Web Clipper ein. Die Seite wird erst nach Bestätigung angefordert. Markiere einen Auszug und ergänze deine Einordnung. Prüfe Inhalte aus externen Quellen vor dem Speichern. |
+| Überblick gewinnen | `/projekte` öffnet die Projektspalten. **Aufgaben** sammelt Checkboxen und Fälligkeiten. Bei Wiederholungen kann eine neue Aufgabe folgen. **Planung** oder `/tag` zeigt Termine und Tagesnotizen. `/woche` sammelt Änderungen, offene Fragen und die nächsten Schritte. |
+| Wissen verknüpfen | Öffne eine Notiz für Rückverweise, semantisch verwandte Notizen, Folien und lokalen Graphen. Exportiere eine Auswahl als Canvas oder lege das mitgelieferte Bases-Dashboard im Vault an. |
+| Aussagen prüfen | **Zu prüfen** zeigt mögliche Abweichungen zwischen Angaben zu demselben Thema. Vergleiche beide Belege, lege eine verlinkte Entscheidungsnotiz an oder bestätige einen neuen Belegstatus. Ein Unterschied kann auch eine Entwicklung im Zeitverlauf sein. Die Erkennung nutzt übereinstimmende Feldnamen und einfache Textmuster. |
+| Spezialansichten nutzen | Personen und Projekte lassen sich verknüpfen. **Entwicklung** bündelt Fehler, Lösungen und technische Entscheidungen. **Finanzen** summiert strukturierte Beträge je Währung. **Karte** zeigt gespeicherte Koordinaten offline. **Alle** öffnet die vollständige Navigation. |
+
+Auf dem iPhone kannst du in [Kurzbefehle](https://support.apple.com/de-de/guide/shortcuts/apd163eb9f95/ios) einen eigenen Kurzbefehl zum Teilen von Text und URLs anlegen. Füge die Aktion **Text oder Link für Obsidian vorbereiten** hinzu, verwende die Kurzbefehleingabe als Text und aktiviere die Anzeige im Teilen-Menü. Der Entwurf bleibt bis zur Übernahme im Arbeitsspeicher. Unabhängig davon öffnen „Notiz erfassen“ und das Widget eine leere Erfassung.
+
+Unter **Automatische Berichte und Vorlagen** kannst du neue Tagesnotizen und Wochenberichte aktivieren. Der erste Aufruf der Übersicht am jeweiligen Tag oder in der Woche legt die fehlende Datei an. Du kannst `{{Datum}}` und `{{Wochentag}}` in Vorlagen verwenden. Die Berichte entstehen lokal aus den Notizen. Eine zusätzliche Auswertung im KI-Chat startest du ausdrücklich. Die Automatik arbeitet im Vordergrund. Wähle für denselben synchronisierten Vault vorzugsweise nur ein Gerät aus.
+
+Die Übersicht verarbeitet bis zu 8.192 Markdown- und Raw-Textdateien innerhalb ihres Lesebudgets, je Datei höchstens 256 KiB. Prüfe Hinweise auf ausgelassene Dateien. Neue Notizen und Berichte liegen unter `TensorFold/`. Einmalige Änderungen an Aufgaben, Status und Belegstand erfordern eine Vorschau und einen unveränderten Dateistand. TensorFold legt davor eine lokale Kopie an. `Raw/` bleibt schreibgeschützt. Richte zusätzlich eine Sicherung deines Vaults ein. Die Funktionen sind direkt integriert und benötigen keine Community-Erweiterungen.
+
+### Quellen und Paketbestandteile
+
+- Das deutsche Synonymwörterbuch ist eine gefilterte und normalisierte Bearbeitung von [OpenThesaurus](https://www.openthesaurus.de/about/download) unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Die Bearbeitung in [OpenThesaurus.txt](scripts/OpenThesaurus.txt) steht unter derselben Lizenz. Siehe [Erzeugung und Prüfsumme](scripts/german_nouns.py).
+- [Offline-Karte, Canvas und Bases](notebook/NOTICE.md) und [PDFKit](https://developer.apple.com/documentation/pdfkit/pdfpage/string). Die Webrecherche wertet bei abrufbaren PDF-Dateien eine vorhandene Textebene bis zu den Größen- und Seitenlimits aus. Für gescannte Dokumente nutze den lokalen Import.
+- Für lokale Builds enthält der Workflow alle Schritte für Modell, Wörterbuch, Python, Dashboard, Vorlagen und Hinweise. `python3 scripts/pack_notebook.py Notebook.html` erzeugt die lokale Webansicht ohne externe Skripte oder Kartenanfragen.
 
 ## Automatisches Obsidian-Wissen
 

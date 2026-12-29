@@ -873,6 +873,8 @@ struct ChatView: View {
     @AppStorage("tf.openTimers") private var openTimers = false
     @AppStorage("tf.openWiki") private var openWiki = false
     @State private var sheet: ChatSheet?
+    @State private var notebookPage = "capture"
+    @State private var notebookSeed = ""
     @State private var acceptances = 0
     @State private var confirmRemote = false
     @FocusState private var isDraftFocused: Bool
@@ -893,14 +895,14 @@ struct ChatView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("TensorFold").navigationBarTitleDisplayMode(.inline)
             .toolbar { controls }
-            .sheet(item: $sheet) { selected in
+            .sheet(item: $sheet, onDismiss: resumeNotebookIntake) { selected in
                 switch selected {
                 case .history: ThreadLibraryView()
                 case .python:
                     NavigationStack {
                         PythonConsoleView(code: pythonSource, originalCommand: pythonCommand).toolbar { closeSheet }
                     }
-                case .quickWiki: NavigationStack { NotebookQuickCapture().toolbar { closeSheet } }
+                case .quickWiki: NavigationStack { NotebookQuickCapture(page: notebookPage, seed: notebookSeed).toolbar { closeSheet } }
                 case .obsidian: NavigationStack { ObsidianView().toolbar { closeSheet } }
                 case .access: NavigationStack { DeviceAccessView().toolbar { closeSheet } }
                 case .knowledge: NavigationStack { KnowledgeShelfView(initialQuery: knowledgeQuery) }
@@ -919,12 +921,8 @@ struct ChatView: View {
                 CameraPicker { engine.composerImage = $0 }
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
-            .onChange(of: openWiki, initial: true) { _, flag in
-                if flag && engine.isUnlocked && !engine.isTemporary && sheet == nil {
-                    openWiki = false
-                    sheet = .quickWiki
-                }
-            }
+            .onChange(of: openWiki, initial: true) { _, _ in resumeNotebookIntake() }
+            .onChange(of: engine.isTemporary) { _, _ in resumeNotebookIntake() }
             .onChange(of: openTimers, initial: true) { _, flag in
                 if flag && engine.isUnlocked && !engine.isTemporary && sheet == nil {
                     openTimers = false
@@ -932,7 +930,7 @@ struct ChatView: View {
                 }
             }
             .onChange(of: showPhotoPicker) { _, presented in
-                if !presented && selectedPhotoItem == nil { resumeIfNeeded() }
+                if !presented && selectedPhotoItem == nil { resumeIfNeeded(); resumeNotebookIntake() }
             }
             .onChange(of: selectedPhotoItem) { _, value in
                 if let value { importPhoto(value) }
@@ -940,6 +938,7 @@ struct ChatView: View {
             .onChange(of: engine.activeThreadId) { _, _ in voice.stopListening() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { voice.stopListening() }
+                if phase == .active { resumeNotebookIntake() }
             }
             .onDisappear { voice.stopListening() }
             .sensoryFeedback(.impact(weight: .light), trigger: acceptances)
@@ -950,6 +949,19 @@ struct ChatView: View {
                 Text("Deine Nachricht und der aus „\(engine.composerDocument?.filename ?? "Dokument")“ gelesene Text werden an den eingerichteten PC übertragen.")
             }
         }
+    }
+
+    private func resumeNotebookIntake() {
+        guard engine.isUnlocked, !engine.isTemporary, sheet == nil, !showCamera, !showPhotoPicker,
+              scenePhase == .active else { return }
+        notebookSeed = ""
+        guard openWiki || PendingNotebookShares.hasMore else { return }
+        let item = PendingNotebookShares.take()
+        openWiki = PendingNotebookShares.hasMore
+        notebookPage = item == nil ? "capture" : "shared"
+        notebookSeed = item ?? ""
+        isDraftFocused = false
+        sheet = .quickWiki
     }
 
     private var closeSheet: some ToolbarContent {
@@ -1014,7 +1026,7 @@ struct ChatView: View {
             Button { openPython() } label: { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
             if !engine.isTemporary {
                 Button { endEditing(); sheet = .obsidian } label: { Label("Obsidian", systemImage: "diamond") }
-                Button { endEditing(); sheet = .quickWiki } label: { Label("Schnellerfassung", systemImage: "square.and.pencil") }
+                Button { endEditing(); notebookPage = "capture"; notebookSeed = ""; sheet = .quickWiki } label: { Label("Schnellerfassung", systemImage: "square.and.pencil") }
                 Button { endEditing(); sheet = .access } label: { Label("Gerätezugriff", systemImage: "iphone") }
             }
             Button { sheet = .speech } label: { Label("Sprache und Diktat", systemImage: "waveform") }
@@ -1448,6 +1460,12 @@ struct ChatView: View {
             return
         }
         switch command.name {
+        case "/notiz", "/obsidian", "/projekte", "/tag", "/woche":
+            notebookPage = ["/notiz": "capture", "/projekte": "project", "/tag": "day", "/woche": "weekly"][command.name] ??
+                (command.argument.isEmpty ? "home" : "find")
+            notebookSeed = ["capture", "find"].contains(notebookPage) ? command.argument : ""
+            engine.composerDraft = command.argument
+            sheet = .quickWiki
         case "/aufgaben", "/wissen", "/diagramm":
             if command.name == "/diagramm" {
                 tableSource = command.argument

@@ -32,6 +32,8 @@ private final class NotebookBridge: ObservableObject {
 private struct NotebookBrowser: UIViewRepresentable {
     let bridge: NotebookBridge
     let capture: Bool
+    var start: String = ""
+    var seed: String = ""
     let handle: (Int, String, NotebookRequest) -> Void
 
     @MainActor
@@ -59,8 +61,9 @@ private struct NotebookBrowser: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(context.coordinator, name: "notebook")
-        if capture {
-            config.userContentController.addUserScript(WKUserScript(source: "window.tfStarter={start:'capture'}",
+        let entry = capture ? "capture" : start
+        if !entry.isEmpty, let options = try? JSONSerialization.data(withJSONObject: ["start": entry, "seed": String(seed.prefix(120_000))]) {
+            config.userContentController.addUserScript(WKUserScript(source: "window.tfStarter=" + String(decoding: options, as: UTF8.self),
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         let web = WKWebView(frame: .zero, configuration: config)
@@ -140,6 +143,8 @@ struct NotebookView: View {
     @StateObject private var bridge = NotebookBridge()
     let source: ObsidianKnowledge.Source
     let capture: Bool
+    var start: String = ""
+    var seed: String = ""
     let leave: () -> Void
     @State private var destination: UUID?
     private var allowed: Bool {
@@ -150,7 +155,7 @@ struct NotebookView: View {
     var body: some View {
         Group {
             if allowed {
-                NotebookBrowser(bridge: bridge, capture: capture, handle: handle)
+                NotebookBrowser(bridge: bridge, capture: capture, start: start, seed: seed, handle: handle)
             } else {
                 ContentUnavailableView("Vault nicht verfügbar", systemImage: "lock", description: Text("Prüfe die Ordnerfreigabe."))
             }
@@ -252,6 +257,10 @@ struct NotebookView: View {
                 guard allowed, token == engine.obsidian.revision else { throw CancellationError() }
                 let payload = try JSONSerialization.jsonObject(with: result)
                 bridge.reply(id, payload)
+                if action == "save", capture, start != "shared", !seed.isEmpty, engine.activeThreadId == destination,
+                   engine.composerDraft == seed, (request.text ?? "").contains(seed) {
+                    engine.composerDraft = ""
+                }
                 if action == "save" || action == "patch" { engine.obsidian.scheduleWiki(force: true) }
             } catch {
                 bridge.reply(id, error: "Aktion nicht verfügbar. Prüfe die Freigabe, freien Speicher und den Dateistand. Aktualisiere die Übersicht.")
@@ -261,16 +270,19 @@ struct NotebookView: View {
 }
 
 struct NotebookQuickCapture: View {
+    var page: String = "capture"
+    var seed: String = ""
+    private var isCapture: Bool { page == "capture" || page == "shared" }
     @EnvironmentObject private var engine: EngineManager
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         if let source = engine.obsidian.sources.first, engine.deviceAccess.mode != .off && !engine.isTemporary {
             if engine.obsidian.sources.count == 1 {
-                NotebookView(source: source, capture: true, leave: { dismiss() })
+                NotebookView(source: source, capture: isCapture, start: page, seed: seed, leave: { dismiss() })
             } else {
                 List(engine.obsidian.sources) { item in
-                    NavigationLink(item.name) { NotebookView(source: item, capture: true, leave: { dismiss() }) }
-                }.navigationTitle("Ziel für die Notiz")
+                    NavigationLink(item.name) { NotebookView(source: item, capture: isCapture, start: page, seed: seed, leave: { dismiss() }) }
+                }.navigationTitle(isCapture ? "Ziel für die Notiz" : "Vault auswählen")
             }
         } else { ObsidianView() }
     }

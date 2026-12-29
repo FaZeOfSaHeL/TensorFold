@@ -24,6 +24,47 @@ struct OpenTensorFoldNote: AppIntent {
     }
 }
 
+// Pass share-sheet text to the unlocked app only. Nothing here is written to
+// defaults, a chat, a file or the network. The user reviews each item in turn.
+@MainActor
+enum PendingNotebookShares {
+    private static var queue: [String] = []
+    static var hasMore: Bool { !queue.isEmpty }
+
+    static func offer(_ value: String) throws {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf16.count <= 120_000, !value.contains("\u{0}"),
+              queue.count < 8 else { throw IntakeError() }
+        queue.append(trimmed)
+        UserDefaults.standard.set(true, forKey: "tf.openChat")
+        UserDefaults.standard.set(true, forKey: "tf.openWiki")
+    }
+
+    static func take() -> String? {
+        guard !queue.isEmpty else { return nil }
+        return queue.removeFirst()
+    }
+
+    private struct IntakeError: LocalizedError {
+        var errorDescription: String? {
+            "Übergib einen Text oder Link mit bis zu 120.000 Zeichen und schließe zuerst offene Erfassungen ab."
+        }
+    }
+}
+
+struct PrepareTensorFoldNote: AppIntent {
+    static var title: LocalizedStringResource = "Text oder Link für Obsidian vorbereiten"
+    static var description = IntentDescription("Öffnet eine Vorschau in TensorFold. Du entscheidest über das Abrufen und Speichern.")
+    static var openAppWhenRun = true
+
+    @Parameter(title: "Text oder HTTPS-Link") var input: String
+
+    @MainActor func perform() async throws -> some IntentResult {
+        try PendingNotebookShares.offer(input)
+        return .result()
+    }
+}
+
 struct TensorFoldShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: OpenTensorFoldNote(), phrases: ["Notiz in \(.applicationName) erfassen"], shortTitle: "Notiz erfassen", systemImageName: "square.and.pencil")

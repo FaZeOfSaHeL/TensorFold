@@ -22,7 +22,8 @@ function startNotebook(mount,host,options={}){
   root.append(el('style','',TFBookStyle),shell);shell.append(top,el('div','navRow',nav,toggleNav),alerts,body)
   alerts.setAttribute('role','status');alerts.hidden=true
   let timer,active='home',lastView='home',data=[],prefs={saved:[]},status='',name='',term='',limit=48,table=false,focus=null,filter='all',project='',compare=[],graphDoc,runId=0
-  let captureDraft=null,ink=null,seed=options.seed||''
+  let captureDraft=null,ink=null,seed=options.start==='capture'?options.seed||'':''
+  if(options.start==='find'&&options.seed)term=String(options.seed).slice(0,1200)
   const pages={home:'Übersicht',find:'Suche',project:'Projekte',task:'Aufgaben',day:'Planung',person:'Personen',check:'Zu prüfen',source:'Quellen',output:'Ergebnisse',graph:'Graph',dev:'Entwicklung',finance:'Finanzen',map:'Karte',weekly:'Wochenprüfung',capture:'Erfassen',reading:'Notiz',diff:'Vergleichen',confirm:'Vorschau',slides:'Präsentation'}
   const confidenceNames={confirmed:'Bestätigt',mixed:'Gemischt',impression:'Eindruck',unconfirmed:'Unbestätigt'}
   const statusNames={active:'Aktiv',partial:'In Arbeit',unconfirmed:'Offen',archived:'Archiviert'}
@@ -59,7 +60,7 @@ function startNotebook(mount,host,options={}){
       status=data.length+(data.length===1?' Datei':' Dateien')+(payload.skipped?' · '+payload.skipped+' übersprungen oder gekürzt':'')
       if(next==='initial'){
         next=options.start||prefs.start||'home'
-        if(!options.start&&(prefs.routineDay===true||prefs.routineWeek===true)){
+        if((!options.start||options.start==='home')&&(prefs.routineDay===true||prefs.routineWeek===true)){
           const result=await routines()
           if(result.added){
             await refresh(next)
@@ -98,7 +99,7 @@ function startNotebook(mount,host,options={}){
       case 'task':return taskList()
       case 'day':return planner()
       case 'person':return listing(data.filter(d=>d.type==='person'||/^Wiki\/people\//i.test(d.path)),'person')
-      case 'check':return listing(review())
+      case 'check':return checkEvidence()
       case 'source':return listing(data.filter(d=>d.type==='source'||/^Wiki\/sources\//i.test(d.path)),'source')
       case 'output':return listing(report(),'output')
       case 'graph':return visual()
@@ -107,7 +108,14 @@ function startNotebook(mount,host,options={}){
       case 'map':return world()
       case 'weekly':return week()
       case 'diff':return sideBySide()
-      case 'capture':return capture(captureDraft?.kind||'note')
+      case 'capture':{
+        if(captureDraft)return capture(captureDraft.kind,captureDraft)
+        if(/^https:\/\/[^\s]+$/i.test(seed.trim())){
+          const url=seed.trim()
+          return capture('source',{values:{url},text:''})
+        }
+        return capture('note')
+      }
       default:return go('home')
     }
   }
@@ -143,6 +151,23 @@ function startNotebook(mount,host,options={}){
     }
     draw()
   }
+  function checkEvidence(){
+    const differences=c.conflicts(data)
+    if(differences.length){
+      const rowFor=entry=>pane(title(entry.d.title),sub((entry.d.fields.updated||date(entry.d.mtime))+' · '+entry.d.path),pre(entry.excerpt))
+      const results=section()
+      for(const pair of differences.slice(0,20)){
+        const comparePair=()=>{compare=[pair.first.d.path,pair.other.d.path];sideBySide()}
+        results.append(pane(spread(title(pair.key),button('Beide öffnen',comparePair,'quiet')),
+          el('div','twocol',rowFor(pair.first),rowFor(pair.other))))
+      }
+      body.append(details('Abweichende Angaben · '+differences.length,sub('Unterschiede können auch durch einen neueren Stand entstehen. Vergleiche beide Belege, bevor du die Einstufung änderst. Bis zu 20 Paare in der Vorschau.'),results))
+    }
+    const gaps=data.filter(d=>d.unresolved.length)
+    if(gaps.length)body.append(details('Nicht aufgelöste Links · '+gaps.length,section(...gaps.slice(0,24).map(d=>pane(line(d),sub(d.unresolved.slice(0,5).join(' · ')))))))
+    body.append(title('Seiten zur Prüfung'))
+    listing(review())
+  }
   function listing(items,kind){
     const list=section(),query=input('In dieser Ansicht suchen …')
     query.className='search'
@@ -174,6 +199,49 @@ function startNotebook(mount,host,options={}){
       return c.document('output','Wochenbericht '+start,'Stand '+localToday+' · Automatisch ausgewertet\n\n'+report.log,{date:localToday,week:start})
     })
     return {added:made.length,failed:missed.length>0,message:[made.length?'Neu · '+made.join(' und '):'',missed.length?'Schon vorhanden oder keine Schreibfreigabe · '+missed.join(', '):''].filter(Boolean).join(' · ')||'Alles aktuell.'}
+  }
+  const actions={
+    link:['[[ ]]','Wiki-Link','[[',']]'],task:['☐','Aufgabe','- [ ] ','',true],heading:['H2','Überschrift','## ','',true],
+    bold:['F','Fettdruck','**','**'],highlight:['==','Markieren','==','=='],list:['•','Liste','- ','',true],
+    quote:['❞','Zitat','> ','',true],code:['‹ ›','Code','\x60','\x60'],italic:['K','Kursiv','*','*'],
+    date:['Tag','Datum'],time:['Zeit','Uhrzeit'],none:['','Ausblenden']
+  }
+  const actionKeys=()=>Array.from({length:5},(_,i)=>{
+    const key=prefs.tools?.[i]
+    return Object.hasOwn(actions,key)?key:['link','task','heading','bold','date'][i]
+  })
+  function markdownBar(editor){
+    const tools=el('div','editBar')
+    tools.setAttribute('role','group');tools.setAttribute('aria-label','Markdown-Werkzeuge')
+    const insert=key=>{
+      const [,caption,left,right,line]=actions[key]
+      const a=editor.selectionStart,b=editor.selectionEnd,content=editor.value,part=content.slice(a,b)
+      const now=new Date(),date=key==='date'||key==='time'
+      let prefix=left||'',suffix=right||''
+      if(date)prefix=key==='date'?c.day(now):now.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})
+      if(line&&a>0&&content[a-1]!=='\n')prefix='\n'+prefix
+      const inner=line&&part?part.replace(/\n(?=.)/g,'\n'+left):part
+      const replacement=prefix+inner+suffix
+      if(content.length+(replacement.length-(b-a))>editor.maxLength)throw Error('Kein Platz für '+caption+'.')
+      editor.focus({preventScroll:true})
+      editor.setRangeText(replacement,a,b,'end')
+      const at=a+prefix.length
+      editor.setSelectionRange(at,at+inner.length)
+      editor.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+    for(const key of new Set(actionKeys())){
+      if(key==='none')continue
+      const [symbol,caption]=actions[key]
+      const control=button(symbol,()=>insert(key))
+      control.onmousedown=e=>e.preventDefault()
+      control.setAttribute('aria-label',caption+' einfügen')
+      control.title=caption;control.dataset.action=key
+      tools.append(control)
+    }
+    const hide=button('⌄',()=>editor.blur(),'flat')
+    hide.setAttribute('aria-label','Tastatur schließen');hide.title='Tastatur schließen'
+    tools.append(hide)
+    return tools
   }
   function workspace(){
     const toggle=on=>choose([['off','Aus'],['on','Beim ersten Öffnen anlegen']],on===true?'on':'off')
@@ -217,8 +285,12 @@ function startNotebook(mount,host,options={}){
     quickBar.classList.add('quick')
     const layout=choose([['home','Übersicht'],['source','Recherche'],['weekly','Wochenprüfung'],['day','Tagesplanung'],['capture','Schnellerfassung']],prefs.start||'home')
     const picks=Array.from({length:4},(_,i)=>choose(Object.entries(c.presets).map(([k,v])=>[k,v[0]]),shortcuts[i]))
-    const preference=details('Arbeitsbereich und Schnellzugriffe',section(label('Beim Öffnen',layout),el('div','fields',...picks),button('Layout merken',async()=>{
-      prefs.shortcuts=[...new Set(picks.map(x=>x.value))];prefs.start=layout.value
+    const tools=actionKeys().map((key,i)=>{
+      const s=choose(Object.entries(actions).map(([v,[,label]])=>[v,label]),key)
+      s.setAttribute('aria-label','Editor-Taste '+(i+1));return s
+    })
+    const preference=details('Arbeitsbereich und Schnellzugriffe',section(label('Beim Öffnen',layout),el('div','fields',...picks),title('Tasten im Notizeditor'),sub('Markierten Text formatieren oder am Cursor einfügen. Doppelte Tasten erscheinen nur einmal.'),el('div','fields',...tools),button('Layout merken',async()=>{
+      prefs.shortcuts=[...new Set(picks.map(x=>x.value))];prefs.start=layout.value;prefs.tools=tools.map(x=>x.value)
       await savePrefs();go('home');notify('Ansicht gespeichert.')
     })))
     body.append(row(quick,button('Suchen',()=>{term=quick.value;go('find')})),quickBar,
@@ -295,6 +367,14 @@ function startNotebook(mount,host,options={}){
         button('Vergleichen',compareNow),button('Als Folien',()=>slides(d))),sub('Markiere einen Abschnitt für den Chat oder übernimm den angezeigten Text.')),
       details('Eigenschaften',pre(JSON.stringify(d.fields,null,2))),
       row(button('Lokalen Graphen öffnen',()=>{graphDoc=d;go('graph')}),button('Verwandte Notizen',findRelated),button('Neue Aufgabe',()=>capture('task',{related:[d.path]}))),suggested)
+    if(d.editable&&d.fields.confidence){
+      const level=choose(Object.entries(confidenceNames),d.confidence)
+      level.setAttribute('aria-label','Belegstatus wählen')
+      const change=button('Einstufung prüfen',()=>propose(d,c.confidenceChange(d,level.value)),'quiet')
+      level.onchange=()=>{change.disabled=level.value===d.confidence||!level.value}
+      level.onchange()
+      body.append(details('Belegstatus ändern',section(sub('Vergleiche zuvor die Originalquelle. Die Einstufung gilt für diese Seite.'),level,change)))
+    }
     if(d.tasks.length)body.append(title('Aufgaben'),...d.tasks.slice(0,80).map(task=>taskRow({...task,d})))
     body.append(el('div','twocol',
       pane(title('Verweise · '+d.out.length),...d.out.slice(0,40).map(line),...d.unresolved.slice(0,10).map(p=>sub('Offen · '+p))),
@@ -340,6 +420,11 @@ function startNotebook(mount,host,options={}){
       const docs=sets.map(s=>data.find(x=>x.path===s.value))
       if(docs[0]===docs[1])throw Error('Wähle zwei verschiedene Quellen.')
       return askAI(docs.map((d,i)=>'[N'+(i+1)+'] '+d.path+'\n'+d.text.slice(0,13000)).join('\n\n'),'Vergleiche [N1] und [N2] nach Datum, Status und Aussagen. Zitiere beide Stellen. Trenne Widersprüche, belegte Änderungen und Unklarheiten.','Quellenvergleich')
+    }))
+    controls.append(button('Entscheidung festhalten',()=>{
+      const pair=sets.map(s=>data.find(x=>x.path===s.value))
+      if(pair[0]===pair[1])throw Error('Wähle zwei verschiedene Quellen.')
+      capture('decision',{name:'Quellenprüfung '+localToday,related:pair.map(d=>d.path),text:'## Vergleich\n\n'+pair.map(d=>'- '+c.link(d.path)+' · '+(d.fields.updated||date(d.mtime))).join('\n')+'\n\n## Entscheidung und Begründung\n\n\n## Offen\n'})
     }))
     body.append(controls,el('div','split',...sets),box);draw()
   }
@@ -672,6 +757,7 @@ function startNotebook(mount,host,options={}){
       }
       return confirmSave(heading,'md',file,kind==='sketch'?{png:ink}:undefined)
     }
+    top.lastElementChild.replaceChildren(primary('Vorschau',save))
     body.append(el('div','fields',label('Vorlage',choices),label(kind==='task'?'Fällig am':'Datum',date)))
     if(kind!=='daily')body.append(label(kind==='task'?'Aufgabe':'Titel',name))
     if(fields.childNodes.length)body.append(fields)
@@ -718,7 +804,7 @@ function startNotebook(mount,host,options={}){
       body.append(sub('Markierte Textstelle aus Safari oder dem PC-Browser einfügen oder einen öffentlichen HTTPS-Link abrufen.'),request,preview)
     }
     body.append(row(use('voice','Diktieren'),use('document','Datei oder Bild'),use('scan','Scannen')),
-      label(kind==='source'?'Textauswahl und Einordnung':'Inhalt',text),references,related,row(button('Zurück',back),
+      el('div','editorWrap',label(kind==='source'?'Textauswahl und Einordnung':'Inhalt',text),markdownBar(text)),references,related,row(button('Zurück',back),
       button('Im Chat auswerten',()=>{const v=build();return askAI(v.file,'Fasse den Beleg zusammen, trenne Fakten von Annahmen und nenne nächste Schritte.',v.heading)}),primary('Vorschau',save)))
     for(const ctrl of [name,text,date,...Object.values(saved)])ctrl.oninput=stash
   }

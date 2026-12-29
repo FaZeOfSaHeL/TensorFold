@@ -149,6 +149,45 @@ const TFNotebookCore=(()=>{
     if(at<0)throw Error('Setze zuerst das Feld status in den Obsidian-Eigenschaften.')
     return {path:d.path,stamp:d.stamp,kind:'status',at,old:d.lines[at],lines:['status: '+status]}
   }
+  function confidenceChange(d,value){
+    if(!d.editable||!['confirmed','mixed','impression','unconfirmed'].includes(value))throw Error('Belegstatus nicht verfügbar.')
+    const at=d.lines.slice(0,d.end).findIndex(s=>/^confidence\s*:/i.test(s))
+    if(at<1)throw Error('Lege zuerst die Eigenschaft confidence in der Notiz an.')
+    return {path:d.path,stamp:d.stamp,kind:'confidence',at,old:d.lines[at],lines:['confidence: '+value]}
+  }
+  // These are comparison candidates only. Preserve both originals, never
+  // infer confidence, automatically merge text or resolve a dispute.
+  function conflicts(data){
+    const claims=new Map(),pairs=[],seen=new Set()
+    const consider=(d,key,value,excerpt)=>{
+      const normalized=norm(key).replace(/\s+/g,' ')
+      if(normalized.length<5||normalized.length>75||!value||!normalized.includes(' '))return
+      if(!claims.has(normalized)&&claims.size>=12000)return
+      const first=claims.get(normalized)
+      if(!first){claims.set(normalized,{d,value,excerpt});return}
+      if(first.d===d||norm(first.value)===norm(value))return
+      const mark=JSON.stringify([first.d.path,d.path,normalized])
+      if(seen.has(mark)||pairs.length>=60)return
+      seen.add(mark)
+      pairs.push({key,first,other:{d,value,excerpt}})
+    }
+    for(const d of data){
+      if(pairs.length>=60)break
+      if(!/^(?:Wiki|TensorFold|Output|Raw)\//i.test(d.path)||/\/(?:index|overview|log)\.md$/i.test(d.path))continue
+      const subject=d.fields.subject||d.fields.thema||d.fields.title
+      if(subject&&d.fields.status)consider(d,subject+' · Status',d.status,'status: '+d.status)
+      if(subject&&d.fields.confidence)consider(d,subject+' · Belegstand',d.confidence,'confidence: '+d.confidence)
+      let code=false
+      for(const line of d.body.slice(0,24000).split('\n',300)){
+        if(/^\s*(?:\x60{3}|~~~)/.test(line)){code=!code;continue}
+        if(code)continue
+        const pair=/^(?:[-*]\s+)?([\p{L}\d][\p{L}\d _-]{3,72}):\s+([^:\n]{1,250})$/u.exec(line.trim())
+        if(!pair||/\b(?:passwort|kennwort|token|key|secret|pin|zugang)\b/i.test(pair[1]))continue
+        consider(d,pair[1],pair[2],line.trim())
+      }
+    }
+    return pairs
+  }
   function canvas(root,selection){
     const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,'0')).join('')
     const data=[...new Set([root,...selection])].filter(Boolean).slice(0,32)
@@ -170,5 +209,5 @@ const TFNotebookCore=(()=>{
     const links=related.filter(d=>allowLink(d.path)).map(d=>link(d.path))
     return ['---',...properties,'sources: '+JSON.stringify(links),'tags: [tensorfold, wiki/'+type+']','aliases: []','---','','# '+attributes.title.replace(/\s+/g,' '),'',txt(body),'',...(links.length?['## Verknüpfungen','',...links.map(l=>'- '+l),'']:[])].join('\n')
   }
-  return {day,norm,leaf,link,prop,txt,labels,presets,parse,graph,find,nextDate,taskChange,statusChange,statuses,canvas,taskText,document}
+  return {day,norm,leaf,link,prop,txt,labels,presets,parse,graph,find,nextDate,taskChange,statusChange,confidenceChange,conflicts,statuses,canvas,taskText,document}
 })()

@@ -57,3 +57,10 @@ canvas{touch-action:none}.slide{font-size:20px;line-height:1.6;min-height:300px;
 :host([data-appearance=light]) .tag.gold{background:#f9e8d1}
 :host([data-appearance=light]) .tag.purple{background:#f0e9fb}
 :host([data-appearance=light]) .lane{background:#e8edef}
+.editorWrap{display:grid;min-width:0;gap:6px}
+.editorWrap textarea{font-size:16px;line-height:1.55;scroll-margin-block:42px}
+.editBar{display:flex;position:sticky;bottom:0;gap:5px;padding:4px 0;background:var(--bg);z-index:2}
+.editBar button{padding:9px 3px;flex:1;min-height:43px;max-width:84px;font-size:15px}
+.editBar [data-action=bold]{font-weight:850}
+.editBar [data-action=italic]{font-style:italic}
+.editBar .flat{margin-left:auto;max-width:44px;font-size:19px}
