@@ -1,22 +1,26 @@
-# TensorFold 0.9.3 · Build 24
-
-[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.9.3-Build24-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52437550752)
-
-SHA-256 `658de17981be42e7aeb47aa67455bcd1c5d21236e1e05e0348356743f1bedd83`
-
-Sichere deine Daten vor dem Aktualisieren. Speichere die IPA direkt und öffne sie in ESign. Behalte für ein Update die bisherige Bundle-ID und dasselbe passende Signierprofil bei. Lösche die vorhandene App vorher nicht. Die IPA enthält kein Modell.
+# TensorFold 0.9.4 · Build 25
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
-## Neu in Build 24
+## Automatisches Obsidian-Wissen in Build 25
+
+1. Öffne im normalen Chat den Globus, dann „Obsidian“ und „Vault als Wissen hinzufügen“. Wähle den Hauptordner in Dateien. Weitere Vaults kannst du einzeln hinzufügen.
+2. Lass „Automatisch als Wissen nutzen“ aktiv. Die Ordnerauswahl bleibt nach dem Neustart gespeichert. „Bestand prüfen“ zeigt, wie viele lokale Dateien verfügbar sind. Lade fehlende Cloud-Dateien in der Dateien-App herunter.
+3. Stelle deine Frage mit passenden Begriffen im lokalen Chat. Wähle „Offline“, wenn die Frage aktuell klingende Wörter enthält und du keine Websuche möchtest. Öffne „Obsidian“ an der Antwort, um die verwendeten Pfade zu sehen.
+
+TensorFold erfasst Markdown und Textdateien unter Raw. Bei jeder lokalen Anfrage aktualisiert es die Suche anhand geänderter Dateien. Passende Ausschnitte werden als Quellen behandelt. Der Index bleibt im Arbeitsspeicher. Lokale Chatverläufe enthalten die Quellpfade und die Antwort kann private Informationen zitieren. Temporäre Chats, PC-Modus und Webrecherchen erhalten keine automatischen Notizauszüge. Eine Synchronisierung der beiden Vaults erfolgt separat.
+
+„Entfernen“ vergisst eine Ordnerfreigabe. Die Notizen bleiben erhalten.
+
+## Weitere Funktionen
 
 Im Chat öffnet der Globus das Menü für Web, Python, Gerätezugriff und Obsidian.
 
-- „Obsidian“ öffnet den gewählten Vault aus der Dateien-App. Suche Markdown-Notizen nach Titel oder Pfad, prüfe die Vorschau und tippe auf „An Chat anhängen“. Über die Raute unter einer Antwort kannst du sie als neue Markdown-Datei im Unterordner „TensorFold“ speichern. Unter „Speichern“ kannst du auch das Gespräch übernehmen. Bestehende Dateien werden nicht überschrieben. Die Freigabe endet im Hintergrund. Für die Synchronisierung zwischen Geräten brauchst du deinen eigenen Obsidian-Sync oder einen anderen gemeinsamen Speicher.
+- „Obsidian“ öffnet den gewählten Vault aus der Dateien-App. Suche Markdown-Notizen nach Titel oder Pfad, prüfe die Vorschau und tippe auf „An Chat anhängen“. Über die Raute unter einer Antwort kannst du sie als neue Markdown-Datei im Unterordner „TensorFold“ speichern. Unter „Speichern“ kannst du auch das Gespräch übernehmen. Bestehende Dateien werden nicht überschrieben. Diese manuelle Freigabe endet im Hintergrund. Für die Synchronisierung zwischen Geräten brauchst du deinen eigenen Obsidian-Sync oder einen anderen gemeinsamen Speicher.
 
 - „Vollzugriff“ unter Web sucht mit FreeSerp und liest bis zu sechs öffentliche HTTPS-Seiten. Fragen zu den Fähigkeiten von TensorFold bleiben lokal, sofern du keine ausdrückliche Suche verlangst. Du kannst bis zu sechs Suchbegriffe oder direkte HTTPS-Links mit `||` trennen. Keine privaten Daten eingeben. Im PC-Modus und in temporären Chats bleibt die Websuche aus.
 - Mit „Python für KI-Antworten“ kann das Modell Programme zur Prüfung vorschlagen. Öffne die Konsole direkt oder mit `/python print(6 * 7)`. Erst „Ausführen“ startet den Code auf dem iPhone. Die Umgebung startet für jeden Lauf neu, nutzt Pyodide und hat keinen direkten Geräte- oder Internetzugriff. Die Ausgabe kannst du als Textdatei an den Chat anhängen.
-- „Gerätezugriff“ zeigt die iOS-Rechte und lässt dich einen Ordner auswählen. Nur von dir ausgewählte Inhalte gelangen in den Chat. „Alle iOS-Freigaben“ bleibt auf die von iOS zugelassenen Funktionen beschränkt. Der Ordnerzugriff und dieser erweiterte Modus enden beim Wechsel in den Hintergrund. Bereits erteilte Systemrechte kannst du in den iOS-Einstellungen ändern.
+- „Gerätezugriff“ zeigt die iOS-Rechte und lässt dich einen Ordner auswählen. Das automatische Obsidian-Wissen hat eine eigene Ordnerauswahl. „Alle iOS-Freigaben“ bleibt auf die von iOS zugelassenen Funktionen beschränkt. Der Ordnerzugriff und dieser erweiterte Modus enden beim Wechsel in den Hintergrund. Bereits erteilte Systemrechte kannst du in den iOS-Einstellungen ändern.
 - Zum Erstellen der IPA fügt der Workflow die geprüfte Offline-Python-Umgebung vor dem Signieren in das App-Paket ein. Bei manuellen Builds vor der Signatur `python3 scripts/pack_python.py "$app/PythonBox.html"` mit dem Pfad zum App-Paket als `$app` ausführen. Die Lizenztexte liegen im erzeugten HTML-Dokument.
 
 ## Neu in Build 23

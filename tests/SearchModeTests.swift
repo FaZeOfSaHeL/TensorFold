@@ -8,7 +8,7 @@ func runWebModeTests() throws {
     precondition(SearchMode.web.wants("Geschichte von Hamburg"))
     precondition(SearchMode.full.wants("Welche Funktionen hat Linux?"))
     for mode in [SearchMode.auto, .web, .full] {
-        for prompt in ["Was kannst du alles?", "Was kannst DU heute alles?", "Wer bist du?",
+        for prompt in ["Suche in Obsidian nach meinem Projekt", "Durchsuche meine Notizen für heute", "Was steht in meinem Wiki?", "Was kannst du alles?", "Was kannst DU heute alles?", "Wer bist du?",
                        "Welche Funktionen hast du?", "Kannst du im Internet suchen?",
                        "What can you do?", "Was weißt du über mich?", "Hallo", "Erinnere mich an meine Termine",
                        "Wetter heute ohne Websuche", "Bitte nicht online suchen", "/merke Wichtig"] {

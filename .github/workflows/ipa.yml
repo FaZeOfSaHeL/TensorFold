@@ -53,11 +53,13 @@ jobs:
         shell: bash
         run: bash tests/run.sh
 
-      - name: Test web search offline
+      - name: Test Obsidian retrieval, folder permissions and web search
+        id: vault
         if: "!cancelled()"
         shell: bash
         run: |
           set -euo pipefail
+          exec > >(tee "$RUNNER_TEMP/obsidian-test.log") 2>&1
           sed -n '/^\/\/ MARK: Online lookup/,$p' app/TensorFoldQwen4/ToolRuntime.swift > Search.swift
           { echo 'import Foundation'; sed -n '/^struct DeviceFolder:/,/^}/p' app/TensorFoldQwen4/DeviceAccess.swift; } > DeviceFolder.swift
           cat > Test.swift <<'END_TEST'
@@ -66,7 +68,7 @@ jobs:
            static func main() async throws {
               try runWebModeTests()
               try runFolderTests()
-              try runObsidianTests()
+              try await runObsidianTests()
               precondition(!SearchMode.offline.wants("Wetter heute"))
               precondition(SearchMode.auto.wants("Aktuelle Angebote"))
               precondition(!SearchMode.auto.wants("Erkläre die Addition"))
@@ -95,6 +97,14 @@ jobs:
           END_PREVIEW
           xcrun --sdk macosx swift -sdk "$(xcrun --sdk macosx --show-sdk-path)" Preview.swift
           bash pc/test-trust.sh
+
+      - name: Collect failed synthetic note tests
+        if: failure() && steps.vault.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Obsidian-tests
+          path: ${{ runner.temp }}/obsidian-test.log
+          retention-days: 1
 
       - name: Verify pinned llama.cpp and generate text from a small GGUF
         if: "!cancelled()"
@@ -138,8 +148,8 @@ jobs:
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 24
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 0.9.3
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 25
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 0.9.4
           # Sign a throwaway copy in dependency order. The IPA remains unsigned.
           trial="$RUNNER_TEMP/SignTest.app"
           ditto "$app" "$trial"
@@ -148,8 +158,8 @@ jobs:
           codesign -f -s - --timestamp=none "$trial"
           codesign --verify --deep --strict --verbose=2 "$trial"
           echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.9.3"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "24"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.9.4"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "25"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -161,7 +171,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 0.9.3 (24) · SHA-256'
+            echo '### TensorFold 0.9.4 (25) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

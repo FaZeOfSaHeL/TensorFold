@@ -1604,7 +1604,21 @@ private struct ChatMessageRow: View {
         if msg.toolRecords.contains(where: { $0.name == "web_search" }) {
             SourceCards(records: msg.toolRecords)
         }
-        ForEach(msg.toolRecords.filter { $0.name != "web_search" }) { rec in
+        ForEach(msg.toolRecords.filter { $0.name == "obsidian" }) { rec in
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: rec.argumentsSummary).font(.footnote)
+                    ForEach(Array(rec.output.split(separator: "\n").enumerated()), id: \.offset) { i, path in
+                        Text(verbatim: "[N\(i + 1)] \(path)").font(.caption).textSelection(.enabled)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Label(rec.output.isEmpty ? (rec.isError ? "Obsidian · Prüfen" : "Obsidian · Keine Treffer") :
+                      "Obsidian · \(rec.output.split(separator: "\n").count) Quellen", systemImage: "diamond.fill")
+                    .font(.caption.bold()).foregroundStyle(rec.isError ? Color.orange : Color.purple)
+            }
+        }
+        ForEach(msg.toolRecords.filter { $0.name != "web_search" && $0.name != "obsidian" }) { rec in
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Eingabe: \(rec.argumentsSummary)").foregroundStyle(.secondary)

@@ -383,6 +383,9 @@ enum SearchMode: String, CaseIterable {
         func matches(_ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
 
         if matches(#"^/web\s+\S"#) { return true }
+        if matches(#"\b(?:obsidian|vaults?|uber mich|wer bin ich|about me|who am i|(?:mein\w*|unser\w*|den|die|aus|in) (?:wiki|notizen|wissensdatenbank|notizbuch|profil|projekte?)|notiz(?:en)? (?:zum|uber|zu)|my notes)\b"#) {
+            return false
+        }
         if value.hasPrefix("/") || value.contains("```") ||
             matches(#"\b(?:ohne (?:web\w*|internet\w*|online\w*|suche)|nicht (?:online|im (?:web|internet)|suchen|recherchieren)|kein(?:e|en)? (?:websuche|internetzugriff)|bleib offline|offline bleiben|no web|(?:do not|don['’]t) (?:browse|search|open))\b"#) {
             return false

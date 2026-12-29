@@ -59,8 +59,12 @@ struct ObsidianVault: Sendable {
         return paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    private func components(_ path: String) throws -> [String] {
-        guard path.utf8.count <= 8192, path.lowercased().hasSuffix(".md") else { throw Issue.path }
+    private func components(_ path: String, allowRaw: Bool = false) throws -> [String] {
+        guard path.utf8.count <= 8192 else { throw Issue.path }
+        let lower = path.lowercased()
+        guard lower.hasSuffix(".md") || (allowRaw && lower.hasPrefix("raw/") && lower.hasSuffix(".txt")) else {
+            throw Issue.path
+        }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard (1...32).contains(parts.count),
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("\\") &&
@@ -111,7 +115,14 @@ struct ObsidianVault: Sendable {
     }
 
     func read(_ path: String) throws -> String {
-        let parts = try components(path)
+        try read(path, limit: Self.readLimit, preview: true)
+    }
+
+    /// Automatic retrieval indexes only complete, bounded notes. The manual
+    /// preview continues to use its much smaller, visibly truncated excerpt.
+    fileprivate func read(_ path: String, limit: Int, preview: Bool) throws -> String {
+        try Task.checkCancellation()
+        let parts = try components(path, allowRaw: !preview)
         let file = try folder.checked(parts, directory: false)
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var issue: NSError?
@@ -124,12 +135,13 @@ struct ObsidianVault: Sendable {
                 let handle = try self.note(parts, create: false)
                 defer { try? handle.close() }
                 var data = Data()
-                while data.count <= Self.readLimit {
+                while data.count <= limit {
                     try Task.checkCancellation()
-                    guard let chunk = try handle.read(upToCount: Self.readLimit + 1 - data.count), !chunk.isEmpty else { break }
+                    guard let chunk = try handle.read(upToCount: min(65536, limit + 1 - data.count)), !chunk.isEmpty else { break }
                     data.append(chunk)
                 }
-                let truncated = data.count > Self.readLimit
+                let truncated = data.count > limit
+                if truncated && !preview { throw Issue.size }
                 if truncated { data.removeLast() }
                 guard !data.contains(0) else { throw Issue.invalid }
                 // A UTF-8 scalar can straddle the preview boundary by 1–3 bytes.
@@ -224,5 +236,369 @@ struct ObsidianVault: Sendable {
         }
         guard let name = encode(folder.root.lastPathComponent), !name.isEmpty, let file = encode(path) else { return nil }
         return URL(string: "obsidian://open?vault=\(name)&file=\(file)")
+    }
+}
+
+/// Session-only retrieval. Every search enumerates the currently granted tree.
+/// The cache speeds up unchanged notes, never decides which notes still exist.
+actor ObsidianIndex {
+    struct Hit: Sendable {
+        let path: String
+        let text: String
+    }
+
+    struct ResultPage: Sendable {
+        let hits: [Hit]
+        let count: Int
+        let skipped: Int
+    }
+
+    private struct Stamp: Equatable, Sendable {
+        let device: Int32
+        let inode: UInt64
+        let bytes: Int64
+        let modified: Int
+        let modifiedNS: Int
+        let changed: Int
+        let changedNS: Int
+
+        init(_ url: URL) throws {
+            var info = stat()
+            let status = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+                guard let path else { return -1 }
+                return Darwin.lstat(path, &info)
+            }
+            guard status == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+                  info.st_nlink == 1, info.st_size > 0, info.st_size <= Int64(ObsidianIndex.noteLimit) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            device = Int32(info.st_dev)
+            inode = UInt64(info.st_ino)
+            bytes = Int64(info.st_size)
+            modified = Int(info.st_mtimespec.tv_sec)
+            modifiedNS = Int(info.st_mtimespec.tv_nsec)
+            changed = Int(info.st_ctimespec.tv_sec)
+            changedNS = Int(info.st_ctimespec.tv_nsec)
+        }
+    }
+
+    private struct Chunk: Sendable {
+        let text: String
+        let terms: String
+    }
+
+    private struct Entry: Sendable {
+        let stamp: Stamp
+        let title: String
+        let chunks: [Chunk]
+        let cost: Int
+    }
+
+    private struct Candidate {
+        let path: String
+        let text: String
+        let score: Int
+    }
+
+    private struct Snapshot: Sendable {
+        let page: ResultPage
+        let cache: [String: Entry]
+    }
+
+    private static let noteLimit = 2 * 1024 * 1024
+    private static let cacheLimit = 12 * 1024 * 1024
+    private var cache = [String: Entry]()
+    private var vaultID: UUID?
+    private var epoch = UUID()
+    private var pending: Task<Snapshot, Error>?
+
+    func clear() {
+        epoch = UUID()
+        pending?.cancel()
+        pending = nil
+        cache.removeAll()
+        vaultID = nil
+    }
+
+    func search(folder: DeviceFolder, query: String, budget: Int) async throws -> ResultPage {
+        try Task.checkCancellation()
+        if vaultID != folder.id { clear() }
+        pending?.cancel()
+        let token = UUID()
+        epoch = token
+        vaultID = folder.id
+        let previous = cache
+        let worker = Task.detached(priority: .utility) {
+            try Self.scan(folder: folder, query: query, budget: budget, previous: previous)
+        }
+        pending = worker
+        defer { if epoch == token { pending = nil } }
+        let snapshot = try await withTaskCancellationHandler(operation: {
+            try await worker.value
+        }, onCancel: { worker.cancel() })
+        try Task.checkCancellation()
+        guard epoch == token else { throw CancellationError() }
+        cache = snapshot.cache
+        return snapshot.page
+    }
+
+    private static func scan(folder: DeviceFolder, query: String, budget: Int,
+                             previous: [String: Entry]) throws -> Snapshot {
+        let vault = ObsidianVault(folder: folder)
+        let base = try folder.checked([], directory: true)
+        let baseParts = base.standardizedFileURL.pathComponents
+        let canonicalBase = base.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let words = searchWords(query)
+        var skipped = 0
+        var count = 0
+        var storage = 0
+        var next = [String: Entry]()
+        var top = [Candidate]()
+        var rootFailure: Error?
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isHiddenKey, .isSymbolicLinkKey,
+                                        .isAliasFileKey, .isPackageKey, .isUbiquitousItemKey,
+                                        .ubiquitousItemDownloadingStatusKey]
+        guard let iterator = FileManager.default.enumerator(
+            at: base, includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { url, error in
+                if url.standardizedFileURL.path == base.standardizedFileURL.path {
+                    rootFailure = error
+                    return false
+                }
+                skipped += 1
+                return !Task.isCancelled
+            }
+        ) else { throw CocoaError(.fileReadNoPermission) }
+
+        for case let file as URL in iterator {
+            try Task.checkCancellation()
+            do {
+                try autoreleasepool {
+                    let metadata = try file.resourceValues(forKeys: keys)
+                    let directory = metadata.isDirectory == true
+                    let ext = file.pathExtension.lowercased()
+                    let markdown = ext == "md"
+                    if metadata.isSymbolicLink == true || metadata.isAliasFile == true ||
+                        metadata.isPackage == true || metadata.isHidden == true {
+                        if directory { iterator.skipDescendants() }
+                        if markdown { skipped += 1 }
+                        return
+                    }
+                    guard directory || markdown || ext == "txt" else { return }
+                    var absolute = file.standardizedFileURL.pathComponents
+                    var prefix = baseParts
+                    if !absolute.starts(with: prefix) {
+                        absolute = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+                        prefix = canonicalBase
+                    }
+                    guard absolute.starts(with: prefix), absolute.count > prefix.count else {
+                        if directory { iterator.skipDescendants() }
+                        skipped += 1
+                        return
+                    }
+                    let route = Array(absolute.dropFirst(prefix.count))
+                    if directory {
+                        guard route.count < 32, (try? folder.checked(route, directory: true)) != nil else {
+                            iterator.skipDescendants()
+                            skipped += 1
+                            return
+                        }
+                        return
+                    }
+                    guard markdown || route.first?.lowercased() == "raw" else { return }
+                    let path = route.joined(separator: "/")
+                    guard metadata.isRegularFile == true,
+                          metadata.ubiquitousItemDownloadingStatus != .notDownloaded,
+                          !path.contains("<"), !path.contains(">"),
+                          path.rangeOfCharacter(from: .controlCharacters) == nil else {
+                        skipped += 1
+                        return
+                    }
+                    let stamp = try Stamp(file)
+                    let entry: Entry
+                    if let cached = previous[path], cached.stamp == stamp {
+                        entry = cached
+                    } else {
+                        let source = try vault.read(path, limit: noteLimit, preview: false)
+                        guard try Stamp(file) == stamp else { skipped += 1; return }
+                        entry = try index(source, path: path, stamp: stamp)
+                    }
+                    count += 1
+                    if next.count < 8_192 && entry.cost <= cacheLimit - storage {
+                        storage += entry.cost
+                        next[path] = entry
+                    }
+                    guard budget > 0, !words.isEmpty,
+                          let found = try best(entry, path: path, words: words) else { return }
+                    top.append(found)
+                    top.sort { a, b in a.score == b.score ? a.path < b.path : a.score > b.score }
+                    if top.count > 4 { top.removeLast() }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                skipped += 1
+            }
+        }
+        try Task.checkCancellation()
+        if let rootFailure { throw rootFailure }
+        var left = max(0, budget)
+        var hits = [Hit]()
+        for (i, pick) in top.enumerated() where left > 0 {
+            let size = min(left, max(240, left / (top.count - i)))
+            let text = excerpt(pick.text, size: size, words: words)
+            guard !text.isEmpty else { continue }
+            hits.append(Hit(path: pick.path, text: text))
+            left -= text.count
+        }
+        return Snapshot(page: ResultPage(hits: hits, count: count, skipped: skipped), cache: next)
+    }
+
+    private static let ignored: Set<String> = Set("""
+    aber alle allem allen alles als also am an auch auf aus bei bitte bin bis bist da das dass dein deine deiner deinen
+    dem den der deren des die diese diesem diesen dieser dieses dir doch dort du durch ein eine einem einen einer eines
+    er es etwas fur gegen gibt habe haben hat hatte hast hier ich ihr im in ist ja kann kannst konnte konntest lass mal man
+    mein meine meinem meinen meiner meines mich mir mit muss nach nein nicht noch notiz notizen obsidian ob oder ohne sag
+    sage schon sein sich sie sind so soll suche such suchen steht uber um und uns unter vault vom von vor wann war warum
+    was welche welchem welchen welcher welches wem wen wer wie wir wo wurde wurden wurdest wird zu zum zur zeig zeige
+    finde finden gefunden erzahle erklare dazu darin mehr bitte laut weiss weisst zusammen fassen fasse denn genau
+    geht geben kenne kennst kannst gesagt sagen mich kennst konntest mochte wissen hast bereits infos informationen
+    information anweisungen anweisung daten bitte frag frage fragen antwort antworten aktuell wichtigen wichtigsten
+    vielen schon kurz kurzen mal schau durchsuche benutzen nutze nutz markdown vault wiki note datei dateien
+    and are can could do does find for from have how in is it me my notes of on or please search show tell that the
+    them these this to what when where which who why with would you your about know
+    """.split(whereSeparator: { $0.isWhitespace }).map(String.init))
+
+    // Keep alphabetic and numeric runs from headings, tags, aliases and
+    // [[links|labels]]. Never open the link target or interpret YAML.
+    private static func normalized(_ text: String) -> String {
+        let value = text.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
+                                 locale: Locale(identifier: "de_DE"))
+            .replacingOccurrences(of: "ß", with: "ss")
+            .replacingOccurrences(of: "ae", with: "a")
+            .replacingOccurrences(of: "oe", with: "o")
+            .replacingOccurrences(of: "ue", with: "u")
+        return value.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+    }
+
+    private static func searchWords(_ query: String) -> [String] {
+        var seen = Set<String>()
+        var words = [String]()
+        for raw in normalized(String(query.prefix(4096))).split(separator: " ") {
+            let word = String(raw)
+            guard (2...64).contains(word.count), !ignored.contains(word), seen.insert(word).inserted else { continue }
+            words.append(word)
+            if words.count == 20 { break }
+        }
+        return words
+    }
+
+    private static let unsafeLine = try? NSRegularExpression(
+        pattern: #"(?i)<\||\|>|</?(?:tool_call|tool_response|system|assistant|function|parameter)\b|^\s*(?:system|developer|assistant)\s*:|\b(?:ignore|disregard|forget|ignoriere|vergiss)\b.{0,80}\b(?:instructions?|prompt|rules?|anweisungen|regeln)\b"#)
+
+    private static func index(_ source: String, path: String, stamp: Stamp) throws -> Entry {
+        var chunks = [Chunk]()
+        let leaf = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        var title = " " + normalized(leaf) + " "
+        var cost = 256 + path.utf8.count
+        var pending = ""
+        func push() {
+            let text = pending.trimmingCharacters(in: .whitespacesAndNewlines)
+            pending = ""
+            guard !text.isEmpty else { return }
+            let terms = " " + normalized(text) + " "
+            cost += 160 + text.utf8.count + terms.utf8.count
+            chunks.append(Chunk(text: text, terms: terms))
+        }
+        // Drop obvious role/tool markup and instruction overrides. Excerpts
+        // remain untrusted data; callers must keep tools off for grounded turns.
+        var metadata = false
+        var collecting = false
+        var unread = source[...]
+        var number = 0
+        while !unread.isEmpty {
+            try Task.checkCancellation()
+            let end = unread.firstIndex(where: { $0.isNewline }) ?? unread.endIndex
+            let line = unread[..<end]
+            unread = unread[end...].dropFirst()
+            guard !line.isEmpty else { continue }
+            defer { number += 1 }
+            let value = String(line)
+            let span = NSRange(value.startIndex..<value.endIndex, in: value)
+            if unsafeLine?.firstMatch(in: value, range: span) != nil { continue }
+            if number == 0 && value == "---" { metadata = true; continue }
+            if metadata && value == "---" { metadata = false; continue }
+            if metadata && number < 64 {
+                let part = String(value.prefix(512)).trimmingCharacters(in: .whitespaces)
+                if part.hasPrefix("-") {
+                    if collecting && title.utf8.count < 4096 { title += normalized(part) + " " }
+                } else {
+                    let pair = part.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                    collecting = pair.count == 2 && ["title","aliases","alias","tags","tag"].contains(pair[0].lowercased())
+                    if collecting && title.utf8.count < 4096 { title += normalized(String(pair[1])) + " " }
+                }
+            }
+            var rest = value[...]
+            if pending.utf8.count > 650 { push() }
+            if !pending.isEmpty { pending += "\n" }
+            while !rest.isEmpty {
+                try Task.checkCancellation()
+                var part = rest.prefix(800)
+                if part.endIndex < rest.endIndex,
+                   let space = part.suffix(100).lastIndex(where: { $0.isWhitespace }) {
+                    part = rest[...space]
+                }
+                pending += part
+                rest = rest[part.endIndex...]
+                if !rest.isEmpty || pending.utf8.count >= 800 { push() }
+            }
+        }
+        push()
+        guard !chunks.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        return Entry(stamp: stamp, title: title, chunks: chunks, cost: cost + title.utf8.count)
+    }
+
+    private static func best(_ entry: Entry, path: String, words: [String]) throws -> Candidate? {
+        let lower = path.lowercased()
+        let meta = ["agents.md", "schema.md", "wiki/index.md", "wiki/log.md", "wiki/overview.md"]
+        let isMeta = meta.contains(lower)
+        let subject = ((lower as NSString).lastPathComponent as NSString).deletingPathExtension
+        // A broad index or agent instruction file should not answer a
+        // question about a person just because it links to their page.
+        if isMeta && !words.contains(subject) &&
+            !(subject == "overview" && words.contains("ubersicht")) { return nil }
+        let wiki = ["people","projects","systems","concepts","sources"].contains {
+            lower.hasPrefix("wiki/" + $0 + "/")
+        }
+        let priority = isMeta ? -14 : (wiki ? 14 : (lower.hasPrefix("raw/") || lower.hasPrefix("output/") ? -4 : 0))
+        let titleMatches = Set(words.filter { entry.title.contains(" " + $0 + " ") })
+        let phrase = " " + words.joined(separator: " ") + " "
+        var best: Candidate?
+        for chunk in entry.chunks {
+            try Task.checkCancellation()
+            var matched = titleMatches.count
+            var score = titleMatches.count * 8
+            for word in words where chunk.terms.contains(" " + word + " ") {
+                if !titleMatches.contains(word) { matched += 1 }
+                score += 5
+            }
+            guard matched > 0 else { continue }
+            score += matched * 32 + priority
+            if words.count > 1 && chunk.terms.contains(phrase) { score += 6 }
+            if score > (best?.score ?? 0) {
+                best = Candidate(path: path, text: chunk.text, score: score)
+            }
+        }
+        return best
+    }
+
+    private static func excerpt(_ text: String, size: Int, words: [String]) -> String {
+        if text.count <= size { return text }
+        let parts = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let hit = parts.first { words.contains(normalized(String($0))) }
+        let start = hit.map { text.index($0.startIndex, offsetBy: -(size / 4), limitedBy: text.startIndex) ?? text.startIndex }
+            ?? text.startIndex
+        return String(text[start...].prefix(size))
     }
 }

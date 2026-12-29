@@ -322,7 +322,7 @@ private struct DeviceAccessPanel: View {
             }
             if !warning.isEmpty { Text(warning).font(.footnote).foregroundStyle(.orange) }
         } header: { Text("Dateien und Ordner") } footer: {
-            Text("Nur du öffnest Dateien. Erst „An Chat anhängen“ übernimmt einen Auszug. Der Ordner wird beim Wechsel in den Hintergrund getrennt. Bei Cloud-Dateien kann der Anbieter Daten nachladen.")
+            Text("Beim manuellen Öffnen übernimmt „An Chat anhängen“ einen Auszug. Automatische Notizsuche steuerst du unter Obsidian. Der Ordner wird beim Wechsel in den Hintergrund getrennt. Bei Cloud-Dateien kann der Anbieter Daten nachladen.")
         }
     }
 
@@ -368,6 +368,7 @@ private struct DeviceAccessPanel: View {
     private func change(_ mode: DeviceAccess.Mode) {
         guard mode != access.mode else { return }
         engine.answerPermission(false)
+        if mode == .off { engine.obsidian.pause() }
         access.setMode(mode)
     }
     private func refresh() {
