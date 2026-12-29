@@ -46,6 +46,7 @@ enum DeepResearch {
     }
 
     static func excerpt(_ text: String, topic: String, limit: Int = 1400) -> String {
+        guard limit > 0 else { return "" }
         if text.count <= limit { return text }
         let words = terms(topic)
         var sections = [(Int, Int, String)]()
@@ -61,8 +62,23 @@ enum DeepResearch {
             sections.append((sections.count, score, body))
         }
         sections.sort { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
-        let selected = sections.prefix(max(1, limit / 450)).sorted { $0.0 < $1.0 }
-        return String(selected.map { $0.2 }.joined(separator: " … ").prefix(limit))
+        var selected = [(Int, String)](), left = limit
+        for part in sections {
+            let cost = part.2.count + (selected.isEmpty ? 0 : 3)
+            guard cost <= left else { continue }
+            selected.append((part.0, part.2))
+            left -= cost
+            if left < 80 { break }
+        }
+        return selected.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: " … ")
+    }
+
+    static func published(_ html: String) -> String? {
+        let start = String(html.prefix(120_000))
+        let pattern = #"(?i)(?:article:published_time|datePublished|publishdate|date_published)[^<>]{0,80}?((?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))"#
+        guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: start, range: NSRange(start.startIndex..., in: start)),
+              let range = Range(match.range(at: 1), in: start) else { return nil }
+        return String(start[range])
     }
 
     static func diversified(_ hits: [SearchHit], limit: Int = 8) -> [SearchHit] {
@@ -96,7 +112,7 @@ enum DeepResearch {
         for batch in loaded {
             let item = candidates[batch.index]
             if let source = batch.hits.first, source.pageRead, source.url == item.url {
-                pages[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true)
+                pages[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true, published: source.published)
             }
         }
         let directHits = combined.filter(\.pageRead)
@@ -104,7 +120,7 @@ enum DeepResearch {
         let result = directHits + selected.filter(\.pageRead) + selected.filter { !$0.pageRead }
         try Task.checkCancellation()
         await update?("4/4 · \(result.filter(\.pageRead).count) gelesene Seiten und \(result.filter { !$0.pageRead }.count) Suchauszüge auswerten")
-        return result.map { SearchHit(title: $0.title, url: $0.url, snippet: excerpt($0.snippet, topic: raw), pageRead: $0.pageRead) }
+        return result.map { SearchHit(title: $0.title, url: $0.url, snippet: excerpt($0.snippet, topic: raw), pageRead: $0.pageRead, published: $0.published) }
     }
 
     static let instructions = """

@@ -17,10 +17,10 @@ struct FoldActivity: ActivityAttributes {
 
 /// Navigation only. Reject parameters, paths, credentials and any unknown route.
 enum FoldDestination: String {
-    case chat, models, settings
+    case chat, models, settings, capture
 
     var url: URL {
-        // Only the three fixed cases above can produce a URL.
+        // Only the fixed cases above can produce a URL.
         URL(string: "tensorfold://" + rawValue)!
     }
 

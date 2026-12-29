@@ -1,0 +1,105 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - or:
+        - 'file.inFolder("Wiki")'
+        - 'file.inFolder("Output")'
+        - 'file.inFolder("TensorFold")'
+properties:
+  file.name:
+    displayName: "Notiz"
+  file.folder:
+    displayName: "Bereich"
+  file.mtime:
+    displayName: "Datei geändert"
+  note.type:
+    displayName: "Typ"
+  note.status:
+    displayName: "Status"
+  note.confidence:
+    displayName: "Einschätzung"
+  note.updated:
+    displayName: "Stand laut Notiz"
+  note.sources:
+    displayName: "Quellen"
+  note.aliases:
+    displayName: "Weitere Namen"
+views:
+  - type: table
+    name: "Zuletzt geändert"
+    order:
+      - file.name
+      - file.mtime
+      - note.type
+      - note.status
+      - note.confidence
+      - note.updated
+    sort:
+      - property: file.mtime
+        direction: DESC
+  - type: kanban
+    name: "Projekte"
+    filters:
+      or:
+        - 'file.inFolder("Wiki/projects")'
+        - 'note.type == "project"'
+    groupBy:
+      property: note.status
+      direction: ASC
+    order:
+      - file.name
+      - note.confidence
+      - note.updated
+  - type: table
+    name: "Zu prüfen"
+    filters:
+      and:
+        - 'file.inFolder("Wiki")'
+        - or:
+            - 'note.confidence != "confirmed"'
+            - 'note.status == "unconfirmed"'
+            - 'note.status == "partial"'
+    order:
+      - file.name
+      - note.status
+      - note.confidence
+      - note.sources
+      - note.updated
+    sort:
+      - property: file.mtime
+        direction: DESC
+  - type: table
+    name: "Personen"
+    filters:
+      or:
+        - 'file.inFolder("Wiki/people")'
+        - 'note.type == "person"'
+    order:
+      - file.name
+      - note.aliases
+      - note.confidence
+      - note.sources
+  - type: table
+    name: "Quellen"
+    filters:
+      or:
+        - 'file.inFolder("Wiki/sources")'
+        - 'note.type == "source"'
+    order:
+      - file.name
+      - note.sources
+      - note.confidence
+      - note.updated
+  - type: table
+    name: "Ergebnisse"
+    filters:
+      or:
+        - 'file.inFolder("Output")'
+        - 'file.inFolder("TensorFold")'
+    order:
+      - file.name
+      - file.folder
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC

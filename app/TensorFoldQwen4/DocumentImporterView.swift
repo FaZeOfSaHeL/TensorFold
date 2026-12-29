@@ -2,14 +2,14 @@ import SwiftUI
 import PDFKit
 import UniformTypeIdentifiers
 
-private struct Reading: Identifiable {
+struct Reading: Identifiable {
     var id = UUID()
     let filename: String
     let label: String
     let text: String
 }
 
-private struct ReadingBatch {
+struct ReadingBatch {
     var passages = [Reading]()
     var warnings = [String]()
 

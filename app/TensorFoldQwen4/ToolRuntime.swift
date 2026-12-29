@@ -415,7 +415,9 @@ struct SearchHit: Codable, Sendable {
     let url: URL
     let snippet: String
     let pageRead: Bool
-    init(title: String, url: URL, snippet: String, pageRead: Bool = false) {
+    let published: String?
+    init(title: String, url: URL, snippet: String, pageRead: Bool = false, published: String? = nil) {
+        self.published = published
         self.title = title
         self.url = url
         self.snippet = snippet
@@ -715,12 +717,13 @@ enum FoldSearch {
         try Task.checkCancellation()
         if direct != nil {
             var html = String(decoding:data,as:UTF8.self)
+            let published = DeepResearch.published(html)
             if let body = html.range(of: #"(?i)<body\b[^>]*>"#, options: .regularExpression) {
                 html = String(html[body.upperBound...])
             }
             let excerpt = clean(html, mode == .deep ? 52_000 : 3000)
             guard !excerpt.isEmpty else { throw WebIssue.link }
-            return [SearchHit(title: host, url: url, snippet: excerpt, pageRead: true)]
+            return [SearchHit(title: host, url: url, snippet: excerpt, pageRead: true, published: published)]
         }
         return try parse(data, limit: mode == .deep ? 8 : (mode == .full ? 6 : 5))
     }

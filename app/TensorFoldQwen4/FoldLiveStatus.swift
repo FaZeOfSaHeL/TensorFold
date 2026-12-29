@@ -62,6 +62,9 @@ struct FoldLiveStatus: ViewModifier {
     private func navigateIfReady() {
         guard scenePhase == .active, engine.isUnlocked, let destination else { return }
         switch destination {
+        case .capture:
+            engine.selectedTab = 2
+            UserDefaults.standard.set(true, forKey: "tf.openWiki")
         case .chat: engine.selectedTab = 2
         case .models: engine.selectedTab = 1
         case .settings: engine.selectedTab = 0

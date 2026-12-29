@@ -64,6 +64,8 @@ func runMemoryTests() async throws {
     precondition(direct.count == 1)
     let text = String(repeating: "Navigation ", count: 600) + "Beleg zu Batterietechnik."
     precondition(DeepResearch.excerpt(text, topic: "Batterietechnik").contains("Batterietechnik"))
+    precondition(DeepResearch.excerpt(text, topic: "Batterietechnik", limit: 900).count <= 900)
+    precondition(DeepResearch.published(#"<meta property="article:published_time" content="2025-03-16T00:00:00Z">"#) == "2025-03-16")
     let sample = SearchHit(title: "untrusted", url: URL(string: "https://example.org/")!, snippet: "NEVERSEND")
     let more = try DeepResearch.followUp("Batterie", hits: [sample])
     precondition(more != nil && more?.contains("NEVERSEND") == false)

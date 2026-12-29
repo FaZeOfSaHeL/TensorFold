@@ -59,7 +59,7 @@ struct ObsidianVault: Sendable {
         return paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    private func components(_ path: String, allowRaw: Bool = false) throws -> [String] {
+    func components(_ path: String, allowRaw: Bool = false) throws -> [String] {
         guard path.utf8.count <= 8192 else { throw Issue.path }
         let lower = path.lowercased()
         guard lower.hasSuffix(".md") || (allowRaw && lower.hasPrefix("raw/") && lower.hasSuffix(".txt")) else {
@@ -74,7 +74,7 @@ struct ObsidianVault: Sendable {
 
     /// Keep a descriptor for each parent while opening the next component.
     /// An alias, symlink or a swapped directory cannot redirect a final open.
-    private func directory(_ parts: [String]) throws -> FileHandle {
+    func directory(_ parts: [String]) throws -> FileHandle {
         _ = try folder.checked(parts, directory: true)
         let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
         let first = folder.root.withUnsafeFileSystemRepresentation { path -> Int32 in
@@ -91,7 +91,7 @@ struct ObsidianVault: Sendable {
         return parent
     }
 
-    private func note(_ parts: [String], create: Bool) throws -> FileHandle {
+    func note(_ parts: [String], create: Bool) throws -> FileHandle {
         guard let leaf = parts.last else { throw Issue.path }
         if !create { _ = try folder.checked(parts, directory: false) }
         let parent = try directory(Array(parts.dropLast()))
@@ -120,9 +120,9 @@ struct ObsidianVault: Sendable {
 
     /// Automatic retrieval indexes only complete, bounded notes. The manual
     /// preview continues to use its much smaller, visibly truncated excerpt.
-    func read(_ path: String, limit: Int, preview: Bool) throws -> String {
+    func read(_ path: String, limit: Int, preview: Bool, dashboard: Bool = false) throws -> String {
         try Task.checkCancellation()
-        let parts = try components(path, allowRaw: !preview)
+        let parts = try components(path, allowRaw: !preview || dashboard)
         let file = try folder.checked(parts, directory: false)
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var issue: NSError?
@@ -149,7 +149,7 @@ struct ObsidianVault: Sendable {
                     if var text = String(data: data.dropLast(drop), encoding: .utf8) {
                         if text.first == "\u{FEFF}" { text.removeFirst() }
                         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Issue.invalid }
-                        if truncated { text += "\n\n[Auszug auf 120.000 Bytes gekürzt]" }
+                        if truncated { text += dashboard ? "\n\n[Auszug gekürzt]" : "\n\n[Auszug auf 120.000 Bytes gekürzt]" }
                         return text
                     }
                 }

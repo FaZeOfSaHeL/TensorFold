@@ -13,8 +13,20 @@ struct OpenTensorFoldChat: AppIntent {
     }
 }
 
+struct OpenTensorFoldNote: AppIntent {
+    static var title: LocalizedStringResource = "Obsidian-Notiz erfassen"
+    static var openAppWhenRun = true
+
+    @MainActor func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set(true, forKey: "tf.openChat")
+        UserDefaults.standard.set(true, forKey: "tf.openWiki")
+        return .result()
+    }
+}
+
 struct TensorFoldShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: OpenTensorFoldNote(), phrases: ["Notiz in \(.applicationName) erfassen"], shortTitle: "Notiz erfassen", systemImageName: "square.and.pencil")
         AppShortcut(intent: OpenTensorFoldChat(), phrases: ["Chat in \(.applicationName) öffnen"], shortTitle: "Chat öffnen", systemImageName: "bubble.left")
     }
 }

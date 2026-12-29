@@ -20,8 +20,8 @@ jobs:
         run: bash tests/run.sh
 
   keyboard:
-    runs-on: macos-26
-    timeout-minutes: 14
+    runs-on: macos-15-intel
+    timeout-minutes: 17
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -61,6 +61,8 @@ jobs:
           set -euo pipefail
           exec > >(tee "$RUNNER_TEMP/obsidian-test.log") 2>&1
           python3 scripts/pack_memory.py Memory.vec
+          python3 scripts/pack_notebook.py Notebook.html
+          cp notebook/Dashboard.base .
           sed -n '/^\/\/ MARK: Online lookup/,$p' app/TensorFoldQwen4/ToolRuntime.swift > Search.swift
           { echo 'import Foundation'; sed -n '/^struct DeviceFolder:/,/^}/p' app/TensorFoldQwen4/DeviceAccess.swift; } > DeviceFolder.swift
           cat > Test.swift <<'END_TEST'
@@ -71,6 +73,7 @@ jobs:
               try runFolderTests()
               try await runObsidianTests()
               try await runMemoryTests()
+              try runNotebookTests()
               precondition(!SearchMode.offline.wants("Wetter heute"))
               precondition(SearchMode.auto.wants("Aktuelle Angebote"))
               precondition(!SearchMode.auto.wants("Erkläre die Addition"))
@@ -88,7 +91,7 @@ jobs:
            }
           }
           END_TEST
-          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift DeviceFolder.swift tests/DeviceFolderTests.swift app/TensorFoldQwen4/{SemanticMemory,DeepResearch,WikiMaintenance,ObsidianVault}.swift tests/{MemoryTests,ObsidianVaultTests}.swift Test.swift -o SearchTests
+          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift DeviceFolder.swift tests/DeviceFolderTests.swift app/TensorFoldQwen4/{AssistantState,SemanticMemory,DeepResearch,WikiMaintenance,ObsidianVault,NotebookFiles}.swift tests/{MemoryTests,ObsidianVaultTests,NotebookTests}.swift Test.swift -o SearchTests
           ./SearchTests
           { echo 'import Foundation'; sed -n '/^enum StaticSnippet {/,/^}/p' app/TensorFoldQwen4/CodePreview.swift; } > Preview.swift
           cat >> Preview.swift <<'END_PREVIEW'
@@ -138,7 +141,8 @@ jobs:
           cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
           python3 scripts/pack_python.py "$app/PythonBox.html"
           test -s "$app/PythonBox.html"
-          cp Memory.vec scripts/Memory-LICENSE.txt "$app/"
+          cp Memory.vec scripts/Memory-LICENSE.txt Notebook.html Dashboard.base "$app/"
+          cp notebook/NOTICE.md "$app/Notebook-NOTICE.md"
           test -s "$app/Memory.vec"
           binary="$app/Frameworks/llama.framework/llama"
           chmod 755 "$binary"

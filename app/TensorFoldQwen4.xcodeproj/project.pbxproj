@@ -16,6 +16,8 @@
 		AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* MarkdownMessageView.swift */; };
 		AA0000100000000000000001 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* ChatStore.swift */; };
 		AA0000680000000000000001 /* ObsidianVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000680000000000000001 /* ObsidianVault.swift */; };
+		AA0000F50000000000000001 /* NotebookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000F50000000000000001 /* NotebookView.swift */; };
+		AA0000F40000000000000001 /* NotebookFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000F40000000000000001 /* NotebookFiles.swift */; };
 		AA0000F30000000000000001 /* WikiMaintenance.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000F30000000000000001 /* WikiMaintenance.swift */; };
 		AA0000F20000000000000001 /* DeepResearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000F20000000000000001 /* DeepResearch.swift */; };
 		AA0000F10000000000000001 /* SemanticMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000F10000000000000001 /* SemanticMemory.swift */; };
@@ -92,6 +94,8 @@
 		BB0000110000000000000001 /* MarkdownMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMessageView.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
 		BB0000680000000000000001 /* ObsidianVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObsidianVault.swift; sourceTree = "<group>"; };
+		BB0000F50000000000000001 /* NotebookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookView.swift; sourceTree = "<group>"; };
+		BB0000F40000000000000001 /* NotebookFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookFiles.swift; sourceTree = "<group>"; };
 		BB0000F30000000000000001 /* WikiMaintenance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiMaintenance.swift; sourceTree = "<group>"; };
 		BB0000F20000000000000001 /* DeepResearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepResearch.swift; sourceTree = "<group>"; };
 		BB0000F10000000000000001 /* SemanticMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SemanticMemory.swift; sourceTree = "<group>"; };
@@ -181,6 +185,8 @@
 				BB0000110000000000000001 /* MarkdownMessageView.swift */,
 				BB0000120000000000000001 /* ChatStore.swift */,
 				BB0000680000000000000001 /* ObsidianVault.swift */,
+				BB0000F50000000000000001 /* NotebookView.swift */,
+				BB0000F40000000000000001 /* NotebookFiles.swift */,
 				BB0000F30000000000000001 /* WikiMaintenance.swift */,
 				BB0000F20000000000000001 /* DeepResearch.swift */,
 				BB0000F10000000000000001 /* SemanticMemory.swift */,
@@ -357,6 +363,8 @@
 				AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */,
 				AA0000100000000000000001 /* ChatStore.swift in Sources */,
 				AA0000680000000000000001 /* ObsidianVault.swift in Sources */,
+				AA0000F50000000000000001 /* NotebookView.swift in Sources */,
+				AA0000F40000000000000001 /* NotebookFiles.swift in Sources */,
 				AA0000F30000000000000001 /* WikiMaintenance.swift in Sources */,
 				AA0000F20000000000000001 /* DeepResearch.swift in Sources */,
 				AA0000F10000000000000001 /* SemanticMemory.swift in Sources */,

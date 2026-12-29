@@ -138,6 +138,9 @@ private struct ObsidianPanel: View {
                     Text("So findet „Was weißt du über mich?“ auch deine persönliche Seite.")
                         .font(.caption).foregroundStyle(.secondary)
                     ForEach(knowledge.sources) { source in
+                        NavigationLink {
+                            NotebookView(source: source, capture: false, leave: { dismiss() })
+                        } label: { Label("Dashboard · " + source.name, systemImage: "square.grid.2x2") }
                         HStack {
                             Button {
                                 do { try knowledge.manual(source, access: access) }
@@ -685,6 +688,11 @@ final class ObsidianKnowledge: ObservableObject {
             root.stopAccessingSecurityScopedResource()
             throw error
         }
+    }
+
+    func dashboard(_ source: Source) throws -> NotebookFiles {
+        guard let current = sources.first(where: { $0.id == source.id }) else { throw CocoaError(.fileReadNoPermission) }
+        return try NotebookFiles(folder: open(current).folder, scope: current.id)
     }
 
     func manual(_ source: Source, access: DeviceAccess) throws {

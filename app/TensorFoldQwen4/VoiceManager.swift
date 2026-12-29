@@ -16,6 +16,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     @Published var autoSendAfterDictation = UserDefaults.standard.bool(forKey: "tf.sendDictation") {
         didSet { UserDefaults.standard.set(autoSendAfterDictation, forKey: "tf.sendDictation") }
     }
+    var sessionLocalOnly = false
     @Published var deviceOnly = !UserDefaults.standard.bool(forKey: "tf.allowSpeechService") {
         didSet {
             UserDefaults.standard.set(!deviceOnly, forKey: "tf.allowSpeechService")
@@ -70,7 +71,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         stopListening()
         stopSpeaking()
         voiceError = nil
-        guard !deviceOnly || canDictateOffline else {
+        guard !(deviceOnly || sessionLocalOnly) || canDictateOffline else {
             voiceError = "Für diese Sprache ist kein lokales Diktat verfügbar. Prüfe die Spracheinstellungen."
             return
         }
@@ -103,7 +104,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     private func beginAudioCapture(onTranscript: @escaping (String) -> Void) {
         let token = requestID
         guard let recognizer = speechRecognizer, recognizer.isAvailable,
-              !deviceOnly || recognizer.supportsOnDeviceRecognition else {
+              !(deviceOnly || sessionLocalOnly) || recognizer.supportsOnDeviceRecognition else {
             voiceError = "Die Spracherkennung ist gerade nicht verfügbar."
             stopListening()
             return

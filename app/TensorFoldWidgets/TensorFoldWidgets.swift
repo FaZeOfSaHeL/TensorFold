@@ -6,6 +6,7 @@ import WidgetKit
 struct TensorFoldWidgets: WidgetBundle {
     var body: some Widget {
         FoldLauncher()
+        FoldCapture()
         FoldProgress()
     }
 }
@@ -53,6 +54,20 @@ private struct FoldSymbol: View {
     }
 }
 
+private struct FoldCapture: Widget {
+    let kind = "TensorFoldCapture"
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: LauncherProvider()) { _ in
+            Label("Notiz", systemImage: "square.and.pencil")
+                .widgetURL(FoldDestination.capture.url)
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Gedanken erfassen")
+        .description("Öffne nach dem Entsperren direkt den Eingang deines Vaults.")
+        .supportedFamilies([.accessoryCircular, .accessoryInline, .accessoryRectangular, .systemSmall])
+    }
+}
+
 private struct LauncherView: View {
     @Environment(\.widgetFamily) private var family
 
@@ -76,6 +91,7 @@ private struct LauncherView: View {
                 Divider().overlay(Color.white.opacity(0.25))
                 VStack(spacing: 6) {
                     shortcut(.models, "Modelle", "square.stack.3d.up")
+                    shortcut(.capture, "Notiz", "square.and.pencil")
                     shortcut(.settings, "Einstellungen", "gearshape")
                 }
                 .frame(maxWidth: .infinity)

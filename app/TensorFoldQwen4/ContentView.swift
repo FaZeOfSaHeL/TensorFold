@@ -848,7 +848,7 @@ private struct ChatScrollMetrics: Equatable {
 }
 
 private enum ChatSheet: String, Identifiable {
-    case history, queue, documents, speech, commands, knowledge, table, python, access, obsidian
+    case history, queue, documents, speech, commands, knowledge, table, python, access, obsidian, quickWiki
     var id: String { rawValue }
 }
 
@@ -871,6 +871,7 @@ struct ChatView: View {
     @State private var pythonSource = ""
     @State private var pythonCommand: String?
     @AppStorage("tf.openTimers") private var openTimers = false
+    @AppStorage("tf.openWiki") private var openWiki = false
     @State private var sheet: ChatSheet?
     @State private var acceptances = 0
     @State private var confirmRemote = false
@@ -899,6 +900,7 @@ struct ChatView: View {
                     NavigationStack {
                         PythonConsoleView(code: pythonSource, originalCommand: pythonCommand).toolbar { closeSheet }
                     }
+                case .quickWiki: NavigationStack { NotebookQuickCapture().toolbar { closeSheet } }
                 case .obsidian: NavigationStack { ObsidianView().toolbar { closeSheet } }
                 case .access: NavigationStack { DeviceAccessView().toolbar { closeSheet } }
                 case .knowledge: NavigationStack { KnowledgeShelfView(initialQuery: knowledgeQuery) }
@@ -917,6 +919,12 @@ struct ChatView: View {
                 CameraPicker { engine.composerImage = $0 }
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
+            .onChange(of: openWiki, initial: true) { _, flag in
+                if flag && engine.isUnlocked && !engine.isTemporary && sheet == nil {
+                    openWiki = false
+                    sheet = .quickWiki
+                }
+            }
             .onChange(of: openTimers, initial: true) { _, flag in
                 if flag && engine.isUnlocked && !engine.isTemporary && sheet == nil {
                     openTimers = false
@@ -1006,6 +1014,7 @@ struct ChatView: View {
             Button { openPython() } label: { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
             if !engine.isTemporary {
                 Button { endEditing(); sheet = .obsidian } label: { Label("Obsidian", systemImage: "diamond") }
+                Button { endEditing(); sheet = .quickWiki } label: { Label("Schnellerfassung", systemImage: "square.and.pencil") }
                 Button { endEditing(); sheet = .access } label: { Label("Gerätezugriff", systemImage: "iphone") }
             }
             Button { sheet = .speech } label: { Label("Sprache und Diktat", systemImage: "waveform") }
