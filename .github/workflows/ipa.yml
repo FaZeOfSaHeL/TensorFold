@@ -34,6 +34,7 @@ jobs:
         run: bash tests/run.sh
 
       - name: Test web search offline
+        if: "!cancelled()"
         shell: bash
         run: |
           set -euo pipefail
@@ -64,11 +65,13 @@ jobs:
           bash pc/test-trust.sh
 
       - name: Verify pinned llama.cpp and generate text from a small GGUF
+        if: "!cancelled()"
         run: |
           bash scripts/fetch_gguf.sh
           bash tests/gguf.sh
 
       - name: Fetch TensorFold engine and compile for iPhone
+        if: "!cancelled()"
         shell: bash
         run: |
           set -euo pipefail

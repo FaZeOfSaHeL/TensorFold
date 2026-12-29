@@ -56,6 +56,8 @@ struct GitHubTests {
         precondition(diff.firstLine == 2 && diff.removed == "− Zwei" && diff.inserted == "+ 2")
         let newline = GitHubDifference(old: "test", new: "test\n")
         precondition(newline.additions == 1 && newline.removals == 0)
+        let windows = GitHubDifference(old: "test\r\n", new: "test\n")
+        precondition(windows.removals == 1 && windows.removed == "− test␍")
 
         let publicMock = Fixtures(auth: false)
         let publicAPI = try GitHubAPI(repository: slug, token: nil, transport: publicMock.fetch)
@@ -71,6 +73,11 @@ struct GitHubTests {
         let file = try await publicAPI.text(entries[0], at: head)
         let runs = try await publicAPI.runs(head)
         precondition(file == "Hi" && runs.first?.state == "Erfolgreich")
+        publicMock.add("", "{}", status: 301)
+        do {
+            _ = try await publicAPI.repository()
+            fatalError("Redirect was accepted")
+        } catch GitHubIssue.http(301) {}
         let edit = GitHubEdit(path: "docs/Datei a.txt", sha: "b456", original: file, text: "Grüße", message: "Text ändern")
         do {
             _ = try await publicAPI.commit(edit, at: head, in: repo)

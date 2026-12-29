@@ -87,7 +87,7 @@ struct GitHubWorkspaceView: View {
             if !status.isEmpty { Section { Text(status).font(.callout) } }
             Section {
                 SecureField(saved ? "Neues Token" : "Persönliches Token", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
                 Button(saved ? "Token ersetzen" : "Token speichern") {
                     do {
                         try GitHubKeychain.save(token)
@@ -110,7 +110,10 @@ struct GitHubWorkspaceView: View {
         }
         .navigationTitle("GitHub")
         .navigationDestination(item: $target) { selection in GitHubBrowser(selection: selection) }
-        .onAppear { saved = (try? GitHubKeychain.read()) != nil }
+        .onAppear {
+            do { saved = try GitHubKeychain.read() != nil }
+            catch { saved = false; status = error.localizedDescription }
+        }
         .onDisappear { token = "" }
         .alert("Token vom iPhone löschen?", isPresented: $deleting) {
             Button("Löschen", role: .destructive) {

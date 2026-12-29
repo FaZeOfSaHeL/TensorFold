@@ -107,7 +107,7 @@ struct GitHubDifference {
     init(old: String?, new: String) {
         func lines(_ text: String) -> [String] {
             if text.isEmpty { return [] }
-            return text.replacingOccurrences(of: "\r", with: "␍").components(separatedBy: "\n")
+            return text.utf8.split(separator: 10, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
         }
         let before = lines(old ?? "")
         let after = lines(new)
@@ -124,8 +124,8 @@ struct GitHubDifference {
         firstLine = prefix + 1
         removals = a - prefix
         additions = b - prefix
-        removed = before[prefix..<a].map { "− " + $0 }.joined(separator: "\n")
-        inserted = after[prefix..<b].map { "+ " + $0 }.joined(separator: "\n")
+        removed = before[prefix..<a].map { "− " + $0.replacingOccurrences(of: "\r", with: "␍") }.joined(separator: "\n")
+        inserted = after[prefix..<b].map { "+ " + $0.replacingOccurrences(of: "\r", with: "␍") }.joined(separator: "\n")
     }
 }
 
@@ -224,7 +224,10 @@ struct GitHubAPI {
         components.scheme = "https"
         components.host = "api.github.com"
         components.percentEncodedPath = "/" + (root + path).map { $0.addingPercentEncoding(withAllowedCharacters: Self.allowed) ?? "" }.joined(separator: "/")
-        if !query.isEmpty { components.queryItems = query }
+        if !query.isEmpty {
+            components.queryItems = query
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = components.url else { throw GitHubIssue.malformed }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpMethod = method

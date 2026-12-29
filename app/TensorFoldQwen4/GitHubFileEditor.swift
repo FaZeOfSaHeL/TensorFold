@@ -136,6 +136,9 @@ struct GitHubFileEditor: View {
             Text(document.original == nil ? "Datei erstellen" : "Datei aktualisieren")
         } footer: {
             Text("Prüfe, ob die Datei Passwörter oder andere vertrauliche Informationen enthält. Der Commit bleibt im Git-Verlauf.")
+            if path.hasPrefix(".github/workflows/") {
+                Text("Diese Datei bestimmt, welche Aktionen GitHub ausführt. Zum Ändern brauchst du zusätzlich Workflows mit Schreibzugriff.")
+            }
         }
         Section {
             if delta.removals > 0 {
