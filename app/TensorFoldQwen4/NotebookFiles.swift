@@ -164,7 +164,7 @@ struct NotebookFiles: Sendable {
         return rows.joined(separator: current.contains("\r\n") ? "\r\n" : "\n")
     }
     private func save(_ args: NotebookRequest) throws -> String {
-        guard let kind = args.kind, ["base","canvas","md","daily"].contains(kind),
+        guard let kind = args.kind, ["base","canvas","md","daily","weekly"].contains(kind),
               let text = args.text, !text.isEmpty, text.utf8.count <= 900_000, !text.contains("\u{0}") else { throw CocoaError(.fileWriteNoPermission) }
         let id = String(UUID().uuidString.prefix(8))
         if kind == "base" {
@@ -178,13 +178,15 @@ struct NotebookFiles: Sendable {
             try create([path], data: Data(text.utf8))
             return path
         }
-        let route = kind == "daily" ? ["TensorFold","Tagesnotizen"] : ["TensorFold"]
+        let route = kind == "daily" ? ["TensorFold","Tagesnotizen"] :
+            (kind == "weekly" ? ["TensorFold","Wochenberichte"] : ["TensorFold"])
         try createFolder(route)
-        if kind == "daily" {
+        if kind == "daily" || kind == "weekly" {
             guard let day = args.date, day.range(of: #"^\d{4}-\d\d-\d\d$"#, options: .regularExpression) != nil else { throw CocoaError(.fileWriteNoPermission) }
             let parts = route + [day + ".md"]
             let path = parts.joined(separator: "/")
             if let expected = args.stamp, !expected.isEmpty {
+                guard kind == "daily" else { throw CocoaError(.fileWriteNoPermission) }
                 try revise(path, expected: expected) { $0 + text }
             } else { try create(parts, data: Data(text.utf8)) }
             return path

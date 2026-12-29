@@ -350,6 +350,9 @@ enum ToolRuntime {
 
 // MARK: Online lookup
 import Foundation
+#if canImport(PDFKit)
+import PDFKit
+#endif
 #if canImport(Darwin)
 import Darwin
 #endif
@@ -399,7 +402,9 @@ struct SearchHit: Codable, Sendable {
     let snippet: String
     let pageRead: Bool
     let published: String?
-    init(title: String, url: URL, snippet: String, pageRead: Bool = false, published: String? = nil) {
+    let pdf: Bool?
+    init(title: String, url: URL, snippet: String, pageRead: Bool = false, published: String? = nil, pdf: Bool? = nil) {
+        self.pdf = pdf
         self.published = published
         self.title = title
         self.url = url
@@ -609,7 +614,7 @@ enum FoldSearch {
         for page in pages {
             let item = candidates[page.index]
             if let source = page.hits.first, source.pageRead, source.url == item.url {
-                read[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true, published: source.published)
+                read[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true, published: source.published, pdf: source.pdf)
             }
         }
         try Task.checkCancellation()
@@ -665,6 +670,28 @@ enum FoldSearch {
     }
     #endif
 
+    static func pdfText(_ bytes: Data) throws -> String {
+        #if canImport(PDFKit)
+        guard bytes.count <= 4_194_304, bytes.starts(with: Data("%PDF-".utf8)),
+              let document = PDFDocument(data: bytes), !document.isLocked,
+              document.allowsCopying, document.pageCount > 0 else { throw WebIssue.link }
+        var result = ""
+        for n in 0..<min(80, document.pageCount) {
+            try Task.checkCancellation()
+            if result.count >= 52_000 { break }
+            let page: String = autoreleasepool {
+                guard let text = document.page(at: n)?.string else { return "" }
+                return text.prefix(52_000).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            }
+            if !page.isEmpty { result += "[PDF S. \(n + 1)] " + page + "\n" }
+        }
+        guard !result.isEmpty else { throw WebIssue.link }
+        return String(result.prefix(52_000)).trimmingCharacters(in: .whitespacesAndNewlines)
+        #else
+        throw WebIssue.link
+        #endif
+    }
+
     static func lookup(_ q: String, mode: SearchMode = .web) async throws -> [SearchHit] {
         try Task.checkCancellation()
         guard mode != .offline else { throw WebIssue.offline }
@@ -688,16 +715,26 @@ enum FoldSearch {
         let session = URLSession(configuration:cfg, delegate:NoRedirect(), delegateQueue:nil)
         defer { session.invalidateAndCancel() }
         var req = URLRequest(url:url)
-        req.setValue(direct == nil ? "application/json" : "text/html, text/plain", forHTTPHeaderField:"Accept")
+        req.setValue(direct == nil ? "application/json" : "text/html, text/plain, application/pdf", forHTTPHeaderField:"Accept")
         let (bytes, response) = try await session.bytes(for:req)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw direct == nil ? WebIssue.service : WebIssue.link }
-        if direct != nil && !["text/html","text/plain"].contains(response.mimeType ?? "") { throw WebIssue.link }
+        let isPDF = direct != nil && response.mimeType == "application/pdf"
+        if direct != nil && !isPDF && !["text/html","text/plain"].contains(response.mimeType ?? "") { throw WebIssue.link }
+        let limit = isPDF ? 4_194_304 : 512 * 1024
+        if isPDF && response.expectedContentLength > Int64(limit) { throw WebIssue.link }
         var data = Data()
         for try await b in bytes {
-            if data.count >= 512 * 1024 { break }
+            if data.count >= limit {
+                if isPDF { throw WebIssue.link }
+                break
+            }
             data.append(b)
         }
         try Task.checkCancellation()
+        if isPDF {
+            let text = try pdfText(data)
+            return [SearchHit(title: "PDF · " + host, url: url, snippet: text, pageRead: true, pdf: true)]
+        }
         if direct != nil {
             var html = String(decoding:data,as:UTF8.self)
             let published = DeepResearch.published(html)

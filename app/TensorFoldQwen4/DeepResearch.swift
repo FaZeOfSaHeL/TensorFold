@@ -73,6 +73,25 @@ enum DeepResearch {
         return selected.sorted { $0.0 < $1.0 }.map { $0.1 }.joined(separator: " … ")
     }
 
+    static func pdfExcerpt(_ text: String, topic: String, limit: Int = 1400) -> String {
+        guard limit >= 32 else { return String(text.prefix(max(0, limit))) }
+        let words = terms(topic)
+        var pages = [(Int, Int, String, String)]()
+        for (i, line) in text.split(separator: "\n").enumerated() {
+            guard line.hasPrefix("[PDF S. "), let end = line.firstIndex(of: "]") else { continue }
+            let label = String(line[...end]) + " "
+            let body = String(line[line.index(after: end)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = body.lowercased()
+            let score = words.reduce(0) { $0 + (lower.contains($1) ? 1 : 0) }
+            if !body.isEmpty { pages.append((i, score, label, body)) }
+        }
+        pages.sort { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
+        let selected = pages.prefix(min(3, max(1, limit / 160)))
+        let per = limit / max(1, selected.count)
+        let result = selected.map { $0.2 + excerpt($0.3, topic: topic, limit: per - $0.2.count - 4) }.joined(separator: "\n")
+        return result.isEmpty ? String(text.prefix(limit)) : result
+    }
+
     static func published(_ html: String) -> String? {
         let start = String(html.prefix(120_000))
         let pattern = #"(?i)(?:article:published_time|datePublished|publishdate|date_published)[^<>]{0,80}?((?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))"#
@@ -112,7 +131,7 @@ enum DeepResearch {
         for batch in loaded {
             let item = candidates[batch.index]
             if let source = batch.hits.first, source.pageRead, source.url == item.url {
-                pages[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true, published: source.published)
+                pages[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true, published: source.published, pdf: source.pdf)
             }
         }
         let directHits = combined.filter(\.pageRead)
@@ -120,7 +139,10 @@ enum DeepResearch {
         let result = directHits + selected.filter(\.pageRead) + selected.filter { !$0.pageRead }
         try Task.checkCancellation()
         await update?("4/4 · \(result.filter(\.pageRead).count) gelesene Seiten und \(result.filter { !$0.pageRead }.count) Suchauszüge auswerten")
-        return result.map { SearchHit(title: $0.title, url: $0.url, snippet: excerpt($0.snippet, topic: raw), pageRead: $0.pageRead, published: $0.published) }
+        return result.map { hit in
+            let body = hit.pdf == true ? pdfExcerpt(hit.snippet, topic: raw) : excerpt(hit.snippet, topic: raw)
+            return SearchHit(title: hit.title, url: hit.url, snippet: body, pageRead: hit.pageRead, published: hit.published, pdf: hit.pdf)
+        }
     }
 
     static let instructions = """

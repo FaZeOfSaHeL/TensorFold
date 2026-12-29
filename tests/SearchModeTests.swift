@@ -1,6 +1,15 @@
 import Foundation
 
 func runWebModeTests() throws {
+    #if canImport(PDFKit)
+    let paper = Data(base64Encoded: "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAxIC9LaWRzIFszIDAgUl0gPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDkgPj4Kc3RyZWFtCkJUIC9GMSAxNiBUZiA0OCA2ODAgVGQgKFByb2pla3QgTGFib3IgMTIzKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzExIDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDA5CiUlRU9GCg==")!
+    let page = try FoldSearch.pdfText(paper)
+    precondition(page.contains("[PDF S. 1] Projekt Labor 123"))
+    precondition((try? FoldSearch.pdfText(Data("keine PDF".utf8))) == nil)
+    let topic = DeepResearch.pdfExcerpt(page + "\n[PDF S. 2] " + String(repeating: "Wort ", count: 800) + "Klimawandel im Norden", topic: "Klimawandel", limit: 600)
+    precondition(topic.hasPrefix("[PDF S. 2]") && topic.contains("Klimawandel"))
+    print("RESEARCH_PDF_OK")
+    #endif
     precondition(SearchMode.full.rawValue == "Vollzugriff")
     precondition(!SearchMode.offline.wants("Wetter heute"))
     precondition(!SearchMode.auto.wants("Erkläre die Fibonacci-Folge"))

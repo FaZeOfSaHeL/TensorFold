@@ -1791,8 +1791,11 @@ final class EngineManager: ObservableObject {
                     let budget = totalBudget / hits.count
                     var evidence = [String]()
                     for (i, hit) in hits.enumerated() {
-                        let label = "[\(i + 1)] \(hit.title)" + (expanded ? (hit.pageRead ? " · Webseite" : " · Suchauszug") : "") + (hit.published.map { " · laut Seite " + $0 } ?? "")
-                        let text = deep ? DeepResearch.excerpt(hit.snippet, topic: trimmed, limit: budget) : String(hit.snippet.prefix(budget))
+                        let label = "[\(i + 1)] \(hit.title)" + (hit.pdf == true ? " · PDF" : (expanded ? (hit.pageRead ? " · Webseite" : " · Suchauszug") : "")) + (hit.published.map { " · laut Seite " + $0 } ?? "")
+                        let text: String
+                        if hit.pdf == true { text = DeepResearch.pdfExcerpt(hit.snippet, topic: trimmed, limit: budget) }
+                        else if deep { text = DeepResearch.excerpt(hit.snippet, topic: trimmed, limit: budget) }
+                        else { text = String(hit.snippet.prefix(budget)) }
                         self.messages[assistantIdx].toolRecords.append(ToolExecutionRecord(name:"web_search", argumentsSummary:hit.url.absoluteString, output:label + "\n" + text, durationMs:0, isError:false))
                         evidence.append("\(label) (\(hit.url.host ?? "")) \(text)")
                     }

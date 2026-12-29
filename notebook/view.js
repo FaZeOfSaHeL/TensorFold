@@ -1,6 +1,7 @@
 function startNotebook(mount,host,options={}){
   const c=TFNotebookCore
   const root=mount.attachShadow({mode:'closed'})
+  mount.dataset.appearance=options.theme||(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark')
   const doc=document
   const el=(tag,cls='',...items)=>{const e=doc.createElement(tag);if(cls)e.className=cls;e.append(...items.filter(v=>v!=null));return e}
   const section=(...v)=>el('div','stack',...v),row=(...v)=>el('div','wrap',...v),spread=(...v)=>el('div','spread',...v)
@@ -12,7 +13,13 @@ function startNotebook(mount,host,options={}){
   const choose=(values,selected)=>{const i=el('select');for(const opt of values){const [k,v]=Array.isArray(opt)?opt:[opt,opt];i.add(new Option(v,k))}if(selected!=null)i.value=selected;return i}
   const details=(s,...items)=>el('details','',el('summary','',s),...items)
   const shell=el('div','hub'),top=el('header','top'),nav=el('nav','tabs'),alerts=el('div','alert'),body=el('main')
-  root.append(el('style','',TFBookStyle),shell);shell.append(top,nav,alerts,body)
+  const toggleNav=button('Alle',()=>{
+    const expanded=nav.classList.toggle('expanded')
+    toggleNav.setAttribute('aria-expanded',String(expanded))
+    toggleNav.textContent=expanded?'Weniger':'Alle'
+  },'navToggle')
+  toggleNav.setAttribute('aria-label','Alle Ansichten')
+  root.append(el('style','',TFBookStyle),shell);shell.append(top,el('div','navRow',nav,toggleNav),alerts,body)
   alerts.setAttribute('role','status');alerts.hidden=true
   let timer,active='home',lastView='home',data=[],prefs={saved:[]},status='',name='',term='',limit=48,table=false,focus=null,filter='all',project='',compare=[],graphDoc,runId=0
   let captureDraft=null,ink=null,seed=options.seed||''
@@ -20,7 +27,12 @@ function startNotebook(mount,host,options={}){
   const confidenceNames={confirmed:'Bestätigt',mixed:'Gemischt',impression:'Eindruck',unconfirmed:'Unbestätigt'}
   const statusNames={active:'Aktiv',partial:'In Arbeit',unconfirmed:'Offen',archived:'Archiviert'}
   const date=d=>new Date(d).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})
-  const localToday=c.day(),oneDay=86400000
+  let localToday=c.day()
+  const oneDay=86400000
+  const monday=()=>{const t=new Date(localToday+'T12:00:00');t.setDate(t.getDate()-(t.getDay()+6)%7);return c.day(t)}
+  const quote=s=>String(s).replace(/[\[\]<>!{}|\r\n]/g,' ').replace(/\s+/g,' ').trim().slice(0,320)
+  const template=k=>prefs.templates?.[k]||c.presets[k].slice(1).map(s=>'## '+s+'\n\n').join('\n')
+  const fill=(k,dt)=>template(k).replaceAll('{{Datum}}',dt).replaceAll('{{Wochentag}}',new Date(dt+'T12:00:00').toLocaleDateString('de-DE',{weekday:'long'}))
   const projects=()=>data.filter(d=>d.type==='project'||/^Wiki\/projects\//i.test(d.path))
   const tasks=()=>data.flatMap(d=>d.tasks.map(t=>({...t,d}))).sort((a,b)=>Number(a.done)-Number(b.done)||(a.due||'z').localeCompare(b.due||'z'))
   const review=()=>data.filter(d=>/^Wiki\//i.test(d.path)&&(d.confidence!=='confirmed'||['partial','unconfirmed'].includes(d.status)))
@@ -33,6 +45,7 @@ function startNotebook(mount,host,options={}){
     timer=setTimeout(()=>alerts.hidden=true,error?8700:4800)
   }
   async function refresh(next=active){
+    localToday=c.day()
     const id=++runId
     body.replaceChildren(blank('Lese lokale Notizen …'))
     try{
@@ -43,8 +56,19 @@ function startNotebook(mount,host,options={}){
       if(!focus)focus=data[0]?.path
       const info=payload.prefs
       if(info)try{const v=JSON.parse(info);if(Array.isArray(v.saved))prefs=v}catch{}
-      status=data.length+' Dateien'+(payload.skipped?' · '+payload.skipped+' übersprungen oder gekürzt':'')
-      if(next==='initial')next=options.start||prefs.start||'home'
+      status=data.length+(data.length===1?' Datei':' Dateien')+(payload.skipped?' · '+payload.skipped+' übersprungen oder gekürzt':'')
+      if(next==='initial'){
+        next=options.start||prefs.start||'home'
+        if(!options.start&&(prefs.routineDay===true||prefs.routineWeek===true)){
+          const result=await routines()
+          if(result.added){
+            await refresh(next)
+            notify(result.message,result.failed)
+            return
+          }
+          if(result.failed)notify(result.message,true)
+        }
+      }
       if(!pages[next]||['reading','confirm','slides'].includes(next))next='home'
       go(next)
     }catch(e){body.replaceChildren(blank(e.message||'Kein Zugriff auf den ausgewählten Vault.'),button('Erneut versuchen',()=>refresh('home')))}
@@ -52,6 +76,7 @@ function startNotebook(mount,host,options={}){
   function frame(id,heading){
     active=id
     top.replaceChildren(el('div','brand',sub(name+' · '+status),el('h1','',heading||pages[id])),row(primary('+ Erfassen',()=>go('capture'))))
+    nav.classList.remove('expanded');toggleNav.setAttribute('aria-expanded','false');toggleNav.textContent='Alle'
     nav.replaceChildren()
     for(const [key,text] of Object.entries(pages).slice(0,14)){
       const b=button(text,()=>go(key),key===id?'active':'')
@@ -126,13 +151,70 @@ function startNotebook(mount,host,options={}){
     query.oninput=draw
     body.append(spread(query,switcher,kind?button('+ '+(c.labels[kind]||'Notiz'),()=>capture(kind),'quiet'):null),list);draw()
   }
+  async function routines(){
+    const made=[],missed=[]
+    const attempt=async(kind,day,folder,label,build)=>{
+      const path='TensorFold/'+folder+'/'+day+'.md'
+      if(data.some(d=>d.path===path))return
+      try{
+        await host('save',{name:label+' '+day,kind,date:day,stamp:'',text:build()})
+        made.push(label)
+      }catch{missed.push(label)}
+    }
+    if(prefs.routineDay===true)await attempt('daily',localToday,'Tagesnotizen','Tagesnotiz',()=>{
+      const todos=tasks().filter(t=>!t.done&&t.due&&t.due<=localToday)
+      const agenda=data.filter(d=>d.type==='meeting'&&d.date===localToday)
+      const plan=['## Termine',...agenda.slice(0,40).map(d=>'- '+quote(d.fields.time||'')+' '+c.link(d.path)),
+        '','## Heute und früher fällig',...todos.slice(0,50).map(t=>'- '+quote(t.text)+' · '+c.link(t.path))].join('\n')
+      return c.document('daily','Tagesnotiz '+localToday,fill('daily',localToday)+'\n\n'+plan,{date:localToday})
+    })
+    const start=monday()
+    if(prefs.routineWeek===true)await attempt('weekly',start,'Wochenberichte','Wochenbericht',()=>{
+      const report=summary()
+      return c.document('output','Wochenbericht '+start,'Stand '+localToday+' · Automatisch ausgewertet\n\n'+report.log,{date:localToday,week:start})
+    })
+    return {added:made.length,failed:missed.length>0,message:[made.length?'Neu · '+made.join(' und '):'',missed.length?'Schon vorhanden oder keine Schreibfreigabe · '+missed.join(', '):''].filter(Boolean).join(' · ')||'Alles aktuell.'}
+  }
+  function workspace(){
+    const toggle=on=>choose([['off','Aus'],['on','Beim ersten Öffnen anlegen']],on===true?'on':'off')
+    const daily=toggle(prefs.routineDay),weekly=toggle(prefs.routineWeek)
+    const type=choose(Object.entries(c.presets).map(([v,[s]])=>[v,s]),'daily')
+    const value=input('Eigene Markdown-Vorlage',template(type.value),'textarea')
+    value.maxLength=2600;value.rows=7
+    type.onchange=()=>{value.value=template(type.value)}
+    const store=async(next)=>{
+      const text=JSON.stringify(next)
+      if(text.length>11600||new TextEncoder().encode(text).length>=23900)throw Error('Kürze die Vorlagen oder entferne eine gespeicherte Suche.')
+      await host('prefs',{text});prefs=next
+    }
+    return details('Automatische Berichte und Vorlagen',section(
+      sub('Gilt für diesen Vault auf diesem Gerät. Nur beim Öffnen der Übersicht. Schreibt pro Tag und Kalenderwoche jeweils eine neue Datei unter TensorFold, ohne bestehende Seiten zu ersetzen. Der Wochenbericht enthält lokale Auswertungen und Verweise.'),
+      label('Tagesnotiz mit Terminen und Aufgaben',daily),label('Wochenprüfung ab Montag',weekly),
+      button('Automatik speichern',async()=>{
+        await store({...prefs,routineDay:daily.value==='on',routineWeek:weekly.value==='on'})
+        notify('Auswahl gespeichert. Sie gilt ab dem nächsten Öffnen.')
+      }),button('Jetzt prüfen',async()=>{
+        const result=await routines()
+        if(result.added)await refresh('home')
+        notify(result.message,!!result.failed)
+      }),title('Eigene Vorlagen'),label('Art der Notiz',type),label('Neue Einträge',value),sub('Platzhalter · {{Datum}} und {{Wochentag}}. Leerer Inhalt stellt die Standardvorlage wieder her.'),
+      button('Vorlage speichern',async()=>{
+        const templates={...prefs.templates}
+        if(value.value.trim())templates[type.value]=value.value
+        else delete templates[type.value]
+        await store({...prefs,templates})
+        value.value=template(type.value)
+        notify('Vorlage gespeichert.')
+      })))
+  }
   function home(){
     const todos=tasks().filter(t=>!t.done)
     const stat=(s,n,id)=>button(el('div','stack',sub(s),el('strong','',String(n))),()=>go(id),'stat')
-    const quick=input('Notiz, Person oder Aufgabe suchen …');quick.className='search'
+    const quick=input('Im Vault suchen …');quick.className='search'
     quick.onkeydown=e=>{if(e.key==='Enter'){term=quick.value;go('find')}}
     const shortcuts=Array.isArray(prefs.shortcuts)?prefs.shortcuts:['voice','document','source','daily']
     const quickBar=row(...shortcuts.filter(k=>c.presets[k]).map(k=>button(c.presets[k][0],()=>capture(k),'quiet')))
+    quickBar.classList.add('quick')
     const layout=choose([['home','Übersicht'],['source','Recherche'],['weekly','Wochenprüfung'],['day','Tagesplanung'],['capture','Schnellerfassung']],prefs.start||'home')
     const picks=Array.from({length:4},(_,i)=>choose(Object.entries(c.presets).map(([k,v])=>[k,v[0]]),shortcuts[i]))
     const preference=details('Arbeitsbereich und Schnellzugriffe',section(label('Beim Öffnen',layout),el('div','fields',...picks),button('Layout merken',async()=>{
@@ -145,7 +227,7 @@ function startNotebook(mount,host,options={}){
         pane(spread(title('Nächste Schritte'),button('Alle',()=>go('task'),'flat')),...(todos.length?todos.slice(0,4).map(taskRow):[sub('Noch keine offenen Aufgaben.'),button('Aufgabe anlegen',()=>capture('task'))])),
         pane(spread(title('Zuletzt geändert'),button('Alle',()=>{term='';go('find')},'flat')),...(data.length?data.slice(0,5).map(line):[sub('Lege eine Notiz an, um loszulegen.')]))),
       row(button('Aktualisieren',()=>refresh()),button('Bases-Dashboard anlegen',()=>confirmSave('Dashboard','base',TFBase)),button('Tagesbericht',()=>go('day')),button('Dateien vergleichen',fileComparison)),
-      preference,sub('Verknüpfungen, Abfragen und Auswertungen laufen auf diesem Gerät. Nur Speicheraktionen ändern den Vault.'))
+      preference,workspace(),sub('Alle Auswertungen laufen auf diesem Gerät.'+(prefs.routineDay||prefs.routineWeek?' Automatik aktiv.':' Nur Speicheraktionen ändern den Vault.')))
   }
   function search(){
     const query=input('Wörter, path:, type:, task-todo: oder [confidence:…]',term)
@@ -286,8 +368,9 @@ function startNotebook(mount,host,options={}){
   function taskRow(t){
     const tick=button(t.done?'✓':'○',()=>propose(t.d,c.taskChange(t.d,t)),'tick')
     tick.setAttribute('aria-label',t.done?'Wieder öffnen':'Abschließen');tick.disabled=!t.d.editable
-    const action=button(t.text,()=>read(t.d),'flat grow'+(t.done?' done':''))
-    return el('div','task',tick,el('div','grow',action,sub(t.d.title+(t.d.editable?'':' · nur lesen')),t.due?el('div',!t.done&&t.due<localToday?'flag':'meta',t.due+(t.repeat?' · Serie':'')):null))
+    const display=t.text.replace(/(?:📅|due::|fällig:)\s*\d{4}-\d\d-\d\d/gi,'').replace(/(?:🔁|repeat::)\s*(?:every\s+)?(daily|weekly|monthly|yearly|day|week|month|year|täglich|wöchentlich|monatlich|jährlich)/gi,'').trim()
+    const action=button(display||t.text,()=>read(t.d),'flat grow'+(t.done?' done':''))
+    return el('div','task',tick,el('div','grow',action,sub(t.d.title+(t.d.editable?'':' · nur lesen')),t.due?el('div',!t.done&&t.due<localToday?'flag':'meta',date(t.due+'T12:00:00')+(t.repeat?' · Serie':'')):null))
   }
   function taskList(){
     const filters={all:'Offen',today:'Heute',late:'Überfällig',repeat:'Serien',done:'Erledigt'}
@@ -337,7 +420,7 @@ function startNotebook(mount,host,options={}){
       const events=data.filter(d=>d.date===dt&&(d.type==='meeting'||d.type==='daily'||d.fields.time))
       const todos=tasks().filter(t=>t.due===dt&&!t.done)
       const existing=data.find(d=>d.path==='TensorFold/Tagesnotizen/'+dt+'.md')
-      const log=['## Termine',...events.map(d=>'- '+(d.fields.time||'')+' '+c.link(d.path)),'','## Offene Aufgaben',...todos.map(t=>'- '+t.text+' · '+c.link(t.path))].join('\n')
+      const log=['## Termine',...events.map(d=>'- '+(d.fields.time||'')+' '+c.link(d.path)),'','## Offene Aufgaben',...todos.map(t=>'- '+quote(t.text)+' · '+c.link(t.path))].join('\n')
       content.replaceChildren(row(button(existing?'Tagesnotiz ergänzen':'Tagesnotiz anlegen',()=>capture('daily',{date:dt}),'quiet'),button('+ Termin',()=>capture('meeting',{date:dt})),button('+ Aufgabe',()=>capture('task',{date:dt}))),
         pane(title('Termine und Tagesnotizen'),...(events.length?events.sort((a,b)=>(a.fields.time||'').localeCompare(b.fields.time||'')).map(line):[sub('Keine Einträge für diesen Tag.')])),
         title('Fällige Aufgaben'),...(todos.length?todos.map(taskRow):[sub('Keine offenen Aufgaben mit diesem Datum.')]),
@@ -346,14 +429,19 @@ function startNotebook(mount,host,options={}){
     when.onchange=draw
     body.append(label('Datum',when),content);draw()
   }
-  function week(){
+  function summary(){
     const recent=data.filter(d=>d.mtime>=Date.now()-7*oneDay),all=tasks(),overdue=all.filter(t=>!t.done&&t.due&&t.due<localToday)
     const upcoming=all.filter(t=>!t.done&&t.due>=localToday&&t.due<=c.day(new Date(Date.now()+7*oneDay)))
     const gaps=data.filter(d=>d.unresolved.length)
     const refs=list=>list.slice(0,75).map(d=>'- '+c.link(d.path))
-    const todos=list=>list.slice(0,50).map(t=>'- '+t.text+' · '+c.link(t.path))
-    const log=['## Änderungen der letzten sieben Tage',...refs(recent),'','## Überfällig',...todos(overdue),'','## Nächste sieben Tage',...todos(upcoming),'','## Belege prüfen',...refs(review()),'','## Offene Verweise',...gaps.slice(0,40).map(d=>'- '+c.link(d.path)+' → '+d.unresolved.slice(0,3).join(', '))].join('\n')
+    const todos=list=>list.slice(0,50).map(t=>'- '+quote(t.text)+' · '+c.link(t.path))
+    const log=['## Änderungen der letzten sieben Tage',...refs(recent),'','## Überfällig',...todos(overdue),'','## Nächste sieben Tage',...todos(upcoming),'','## Belege prüfen',...refs(review()),'','## Offene Verweise',...gaps.slice(0,40).map(d=>'- '+c.link(d.path)+' → '+d.unresolved.slice(0,3).map(quote).join(', '))].join('\n')
+    return {recent,overdue,upcoming,gaps,log}
+  }
+  function week(){
+    const {recent,overdue,upcoming,gaps,log}=summary()
     body.append(row(primary('Wochenbericht sichern',()=>confirmSave('Wochenbericht '+localToday,'md',c.document('output','Wochenbericht '+localToday,log))),
+      button('Bericht bearbeiten',()=>capture('output',{name:'Wochenbericht '+localToday,text:log})),
       button('Mit KI auswerten',()=>askAI(log,'Erstelle einen Wochenrückblick und priorisiere die nächsten belegten Schritte. Unterscheide offene Fragen und echte Risiken.'))),
       pane(spread(title('Überfällig'),tag(String(overdue.length),'gold')),...overdue.slice(0,16).map(taskRow)),
       pane(spread(title('Nächste sieben Tage'),tag(String(upcoming.length))),...upcoming.slice(0,16).map(taskRow)),
@@ -484,7 +572,8 @@ function startNotebook(mount,host,options={}){
     const choices=choose(Object.entries(c.presets).map(([v,[s]])=>[v,s]),kind)
     const name=input('Titel',draft.name||'')
     const date=input('Datum',draft.date||localToday,'date')
-    const defaults=c.presets[kind].slice(1).map(s=>'## '+s+'\n\n').join('\n')
+    let defaults=fill(kind,date.value)
+    date.onchange=()=>{if(!date.value)return;const next=fill(kind,date.value);if(text.value===defaults)text.value=next;defaults=next;stash()}
     const text=input('Inhalt oder Textauswahl …',draft.text??(seed||defaults),'textarea')
     text.rows=8;name.maxLength=120;text.maxLength=120000
     const saved={}
@@ -620,9 +709,9 @@ function startNotebook(mount,host,options={}){
             if(!saved.published.value&&response.published)saved.published.value=response.published.slice(0,10)
             const content=text.value===defaults?'':text.value
             text.value=(content+(content?'\n\n':'')+'## Textauswahl\n\n> '+safe+'\n\n## Einordnung\n\n').slice(0,120000)
-            stash();preview.replaceChildren();notify('Auszug übernommen. Vor dem Sichern prüfen.')
+            stash();notify('Auszug übernommen. Du kannst weitere Passagen markieren.')
           },'quiet')
-          preview.replaceChildren(el('h3','',response.title||url.hostname),sub('Nur öffentlich lesbarer Text · bis zu 52.000 Zeichen. Markiere eine Passage oder übernimm den Auszug.'),article,take)
+          preview.replaceChildren(el('h3','',response.title||url.hostname),sub('Nur öffentlich lesbarer Text · bis zu 52.000 Zeichen. Markiere eine Passage oder übernimm den Auszug.'),article,row(take,button('Auswahl schließen',()=>preview.replaceChildren())))
         })
         preview.replaceChildren(pane(sub('Einmalige Anfrage an die angezeigte Website. Keine anderen Notizfelder werden übermittelt.'),pre(target),row(button('Abbrechen',()=>preview.replaceChildren()),confirm)))
       })
