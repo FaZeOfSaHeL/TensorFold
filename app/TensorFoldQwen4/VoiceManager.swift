@@ -7,8 +7,36 @@ import Combine
 final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published var isListening = false
     @Published var liveTranscript = ""
-    @Published var autoSpeakEnabled = false
-    @Published var autoSendAfterDictation = false
+    @Published var autoSpeakEnabled = UserDefaults.standard.bool(forKey: "tf.readAloud") {
+        didSet {
+            UserDefaults.standard.set(autoSpeakEnabled, forKey: "tf.readAloud")
+            if !autoSpeakEnabled { stopSpeaking() }
+        }
+    }
+    @Published var autoSendAfterDictation = UserDefaults.standard.bool(forKey: "tf.sendDictation") {
+        didSet { UserDefaults.standard.set(autoSendAfterDictation, forKey: "tf.sendDictation") }
+    }
+    @Published var deviceOnly = !UserDefaults.standard.bool(forKey: "tf.allowSpeechService") {
+        didSet {
+            UserDefaults.standard.set(!deviceOnly, forKey: "tf.allowSpeechService")
+            stopListening()
+        }
+    }
+    @Published var voiceLocale = UserDefaults.standard.string(forKey: "tf.voiceLocale") ?? "de-DE" {
+        didSet {
+            UserDefaults.standard.set(voiceLocale, forKey: "tf.voiceLocale")
+            stopListening()
+            speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: voiceLocale))
+        }
+    }
+    @Published var rateMultiplier: Double = (UserDefaults.standard.object(forKey: "tf.speechRate") as? Double) ?? 1 {
+        didSet { UserDefaults.standard.set(rateMultiplier, forKey: "tf.speechRate") }
+    }
+    @Published private(set) var isStarting = false
+    var canDictateOffline: Bool { speechRecognizer?.supportsOnDeviceRecognition == true }
+    private var requestID = UUID()
+    private var tapInstalled = false
+    private var silenced = false
     @Published var isSpeaking = false
     @Published var voiceError: String?
 
@@ -25,13 +53,13 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     override init() {
         super.init()
         synthesizer.delegate = self
-        speechRecognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: voiceLocale))
     }
 
     // MARK: - Speech-to-Text (Microphone Input)
 
     func toggleListening(onTranscript: @escaping (String) -> Void, onFinal: @escaping (String) -> Void) {
-        if isListening {
+        if isListening || isStarting {
             stopListening(triggerFinal: true)
         } else {
             startListening(onTranscript: onTranscript, onFinal: onFinal)
@@ -39,38 +67,52 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
 
     func startListening(onTranscript: @escaping (String) -> Void, onFinal: @escaping (String) -> Void) {
+        stopListening()
         stopSpeaking()
         voiceError = nil
-        onFinalCallback = onFinal
+        guard !deviceOnly || canDictateOffline else {
+            voiceError = "Für diese Sprache ist kein lokales Diktat verfügbar. Prüfe die Spracheinstellungen."
+            return
+        }
+        let token = UUID()
+        requestID = token
+        isStarting = true
+        liveTranscript = ""
 
         SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
             Task { @MainActor [weak self] in
-                guard let self = self else { return }
+                guard let self, self.requestID == token else { return }
                 guard authStatus == .authorized else {
-                    self.voiceError = "Speech recognition permission denied. Enable it in Settings."
+                    self.isStarting = false
+                    self.voiceError = "Erlaube die Spracherkennung in den iOS-Einstellungen."
                     return
                 }
                 let granted = await AVAudioApplication.requestRecordPermission()
+                guard self.requestID == token else { return }
+                self.isStarting = false
                 guard granted else {
-                    self.voiceError = "Microphone permission denied. Enable it in Settings."
+                    self.voiceError = "Erlaube den Mikrofonzugriff in den iOS-Einstellungen."
                     return
                 }
+                self.onFinalCallback = onFinal
                 self.beginAudioCapture(onTranscript: onTranscript)
             }
         }
     }
 
     private func beginAudioCapture(onTranscript: @escaping (String) -> Void) {
-        stopListening(triggerFinal: false)
-        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
-            voiceError = "Speech recognizer is currently unavailable on this device."
+        let token = requestID
+        guard let recognizer = speechRecognizer, recognizer.isAvailable,
+              !deviceOnly || recognizer.supportsOnDeviceRecognition else {
+            voiceError = "Die Spracherkennung ist gerade nicht verfügbar."
+            stopListening()
             return
         }
 
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            try session.setActive(true)
 
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
@@ -82,10 +124,15 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
             let inputNode = audioEngine.inputNode
             let fmt = inputNode.outputFormat(forBus: 0)
-            inputNode.removeTap(onBus: 0)
+            guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
+                voiceError = "Es ist kein aktives Mikrofon verfügbar."
+                stopListening()
+                return
+            }
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak req] buffer, _ in
                 req?.append(buffer)
             }
+            tapInstalled = true
 
             audioEngine.prepare()
             try audioEngine.start()
@@ -93,7 +140,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
             recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, error in
                 Task { @MainActor [weak self] in
-                    guard let self = self else { return }
+                    guard let self, self.requestID == token, self.isListening else { return }
                     if let res = result {
                         let text = res.bestTranscription.formattedString
                         self.liveTranscript = text
@@ -110,16 +157,24 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
                 }
             }
         } catch {
-            voiceError = "Audio capture failed: \(error.localizedDescription)"
+            voiceError = "Aufnahme fehlgeschlagen: \(error.localizedDescription)"
             stopListening(triggerFinal: false)
         }
     }
 
     func stopListening(triggerFinal: Bool = false) {
+        requestID = UUID()
+        isStarting = false
         let captured = liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
         if audioEngine.isRunning {
             audioEngine.stop()
+        }
+        if tapInstalled {
             audioEngine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        if recognitionRequest != nil && !isSpeaking {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
         recognitionRequest?.endAudio()
         recognitionRequest = nil
@@ -139,13 +194,11 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     func beginAssistantStream() {
         streamBuffer = ""
         inToolCallMarkup = false
-        if autoSpeakEnabled {
-            configurePlaybackSession()
-        }
+        silenced = isStarting || isListening
     }
 
     func feedStreamedText(_ chunk: String) {
-        guard autoSpeakEnabled, !chunk.isEmpty else { return }
+        guard autoSpeakEnabled, !silenced, !chunk.isEmpty else { return }
         streamBuffer += chunk
 
         // Suppress raw <tool_call>...</tool_call> blocks from being read aloud.
@@ -155,7 +208,8 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
                     streamBuffer.removeSubrange(streamBuffer.startIndex..<endRange.upperBound)
                     inToolCallMarkup = false
                 } else {
-                    streamBuffer = ""
+                    // A closing marker may be split across streamed chunks.
+                    streamBuffer = String(streamBuffer.suffix("</tool_call>".count - 1))
                     return
                 }
             }
@@ -184,7 +238,7 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
 
     func flushStreamedSpeech() {
-        guard autoSpeakEnabled else {
+        guard autoSpeakEnabled, !silenced, !inToolCallMarkup else {
             streamBuffer = ""
             return
         }
@@ -196,20 +250,27 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
 
     func speakFullMessage(_ text: String) {
+        stopListening()
         stopSpeaking()
-        configurePlaybackSession()
         let cleaned = cleanForSpeech(text)
         guard !cleaned.isEmpty else { return }
         enqueueSpeech(cleaned)
     }
 
     func stopSpeaking() {
+        silenced = true
         streamBuffer = ""
         inToolCallMarkup = false
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
+        releaseSessionIfIdle()
+    }
+
+    private func releaseSessionIfIdle() {
+        guard !isListening, !isStarting, !synthesizer.isSpeaking else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func configurePlaybackSession() {
@@ -223,18 +284,18 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
 
     private func preferredVoice() -> AVSpeechSynthesisVoice? {
-        let lang = Locale.current.language.languageCode?.identifier ?? "en"
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(lang) }
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == voiceLocale }
         if let premium = voices.first(where: { $0.quality == .premium }) { return premium }
         if let enhanced = voices.first(where: { $0.quality == .enhanced }) { return enhanced }
-        return AVSpeechSynthesisVoice(language: Locale.current.identifier) ?? AVSpeechSynthesisVoice(language: "en-US")
+        return AVSpeechSynthesisVoice(language: voiceLocale)
     }
 
     private func enqueueSpeech(_ text: String) {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !isListening, !isStarting else { return }
+        if !isSpeaking { configurePlaybackSession() }
         let utt = AVSpeechUtterance(string: text)
         utt.voice = preferredVoice()
-        utt.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
+        utt.rate = AVSpeechUtteranceDefaultSpeechRate * Float(min(1.5, max(0.65, rateMultiplier)))
         utt.preUtteranceDelay = 0.02
         synthesizer.speak(utt)
         isSpeaking = true
@@ -276,13 +337,16 @@ final class VoiceManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             guard let self = self else { return }
             if !self.synthesizer.isSpeaking {
                 self.isSpeaking = false
+                self.releaseSessionIfIdle()
             }
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
-            self?.isSpeaking = false
+            guard let self, !self.synthesizer.isSpeaking else { return }
+            self.isSpeaking = false
+            self.releaseSessionIfIdle()
         }
     }
 }

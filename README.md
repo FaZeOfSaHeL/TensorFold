@@ -1,10 +1,4 @@
-# TensorFold 0.7.1 · Build 10
-
-**[IPA für ESign direkt herunterladen · 3,70 MB](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.7.1-Build10-ESign.ipa)**
-
-Die IPA ist unsigniert. Auf dem iPhone die Datei in Safari laden, in ESign importieren und dort signieren. Wer seine Modelle und Chats behalten möchte, sollte die bestehende App vor dem Update sichern, ihre Bundle-ID beibehalten und eine passende Signierung verwenden. Die bisherige App nicht löschen.
-
-SHA-256 `66f33714daf89fc4c7dc476708c10b7f75f311ce219c255bdb56148b80e6dcb7`
+# TensorFold 0.8.0 · Build 20
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
@@ -14,9 +8,15 @@ Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 
 
 Ist ein Modell in einer anderen App gespeichert, kann iOS den Zugriff auf dessen Ordner verhindern. Falls der Anbieter ihn in „Dateien“ zur Auswahl freigibt, unter **Modelle → Vorhandenen Modellordner verknüpfen** den direkt über config.json liegenden, vollständig lokal verfügbaren Ordner auswählen. TensorFold speichert die Freigabe, ohne das Modell zu kopieren. „Verknüpfung lösen“ entfernt die Freigabe in der App, ohne Dateien zu löschen. Fehlt der Ordner, prüfe zuerst die bisherige Installation. Die iOS-Freigabe kann ablaufen.
 
-## App-Symbol
+## Im Chat
 
-Das gefaltete T wird über den Xcode-Asset-Katalog eingebunden. Das optionale Logo-Update 0.7.0 (7.2) verwendet die ursprüngliche Bundle-ID und das bisherige Programm. Es enthält nur das neue Symbol. Der optionale CI-Schritt für dieses Update benötigt das zeitlich befristete Original-Artefakt von Build 7. Der Hauptbuild ist unabhängig davon.
+- Entwürfe, Antwortversionen, Projektzuordnung und das Archiv findest du im Verlauf. Chat-Sicherungen liegen im App-Ordner. Sichere wichtige Dateien vor dem Aktualisieren separat.
+- Während einer Antwort kannst du Textaufträge einreihen. Sie werden bei aktivem Chat mit dem gleichen Modell nacheinander abgearbeitet. Nach einem Neustart in den Aufgaben fortsetzen. Anhänge einzeln bestätigen.
+- Im Dokumentdialog bis zu acht Dateien wählen, bei Bedarf Stichwörter eingeben und den Auszug vor dem Anhängen prüfen. PDF, Bilder mit Texterkennung, UTF-8-Text, DOCX, XLSX und ZIP mit Textdateien werden mit Größenlimits gelesen. Layout, Formeln und Grafiken können verloren gehen. Quellenangaben des Modells prüfen.
+- Web oder Auto im Chat ausdrücklich aktivieren. Mit zwei senkrechten Strichen zwischen den Eingaben lassen sich bis zu drei Suchanfragen oder öffentliche HTTPS-Links kombinieren. Die App verwendet FreeSerp und öffnet direkt eingegebene URLs selbst. Ergebnisse hängen von externen Diensten ab.
+- Die Einstellungen bieten persönliche Notizen, Leistung, Werkzeuge, App-Sperre, Stimme, Chat-Sicherungen und einen manuellen Versionscheck. Die App-Sperre schützt die Ansicht. Im Dateien-Ordner zugängliche Daten werden davon nicht erfasst.
+- Der optionale [PC-Begleiter](pc/README.md) verbindet den Chat nach manueller Kopplung mit einem lokalen Ollama-Modell. Ein freigegebener Textordner ist optional. Der PC-Modus ist beim Start aus.
+- In der Kurzbefehle-App gibt es „Chat öffnen“. Die Aktion kann der Aktionstaste zugeordnet werden, falls iOS sie nach dem Signieren anbietet.
 
 ## Chatverlauf
 

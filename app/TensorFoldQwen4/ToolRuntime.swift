@@ -389,7 +389,7 @@ enum WebIssue: String, Error {
     case offline = "Verbindung fehlgeschlagen. Prüfe dein Internet oder wähle Offline."
 }
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URL, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URL, completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
 }
 enum FoldSearch {
     static func address(_ raw: String) -> URL? {
@@ -430,6 +430,33 @@ enum FoldSearch {
         guard !hits.isEmpty else { throw WebIssue.empty }
         return hits
     }
+    static func parts(_ raw: String) throws -> [String] {
+        let chunks = raw.components(separatedBy: "||").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard chunks.count <= 3 else { throw WebIssue.query }
+        for q in chunks where address(q) == nil { _ = try requestURL(q) }
+        return chunks
+    }
+    static func research(_ raw: String) async throws -> [SearchHit] {
+        let queries = try parts(raw)
+        if queries.count == 1 { return try await lookup(queries[0]) }
+        return try await withThrowingTaskGroup(of: (Int, [SearchHit]).self) { group in
+            for (index, query) in queries.enumerated() {
+                group.addTask { (index, try await lookup(query)) }
+            }
+            var batches = Array(repeating: [SearchHit](), count: queries.count)
+            for try await (index, hits) in group { batches[index] = hits }
+            var unique = Set<URL>()
+            var results = [SearchHit]()
+            for i in 0..<5 {
+                for batch in batches where i < batch.count {
+                    if unique.insert(batch[i].url).inserted { results.append(batch[i]) }
+                }
+            }
+            guard !results.isEmpty else { throw WebIssue.empty }
+            return results
+        }
+    }
+
     static func lookup(_ q: String) async throws -> [SearchHit] {
         let direct = address(q)
         let url = try direct ?? requestURL(q)

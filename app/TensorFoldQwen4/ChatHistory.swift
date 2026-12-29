@@ -24,6 +24,39 @@ struct AttachedDocument: Identifiable, Equatable, Codable {
     var estimatedTokens: Int { max(1, text.count / 4) }
 }
 
+struct DraftSnapshot: Codable {
+    var text: String
+    var document: AttachedDocument?
+    var photo: Data?
+}
+
+struct ReplySnapshot: Codable {
+    var content: String
+    var thinking: String
+    var toolRecords: [ToolExecutionRecord]
+    var statsLine: String
+    var hitMaxOutput: Bool
+}
+
+/// The selected version lives in the message's original fields, keeping old readers compatible.
+struct ReplyVersions: Codable {
+    private(set) var others: [ReplySnapshot] = []
+    private(set) var index: Int = 0
+    var count: Int { others.count + 1 }
+
+    mutating func recordReplacement(of current: ReplySnapshot) {
+        others.insert(current, at: min(max(index, 0), others.count))
+        index = others.count
+    }
+
+    mutating func select(_ position: Int, replacing current: ReplySnapshot) -> ReplySnapshot? {
+        guard (0..<count).contains(position), position != index else { return nil }
+        others.insert(current, at: min(max(index, 0), others.count))
+        index = position
+        return others.remove(at: position)
+    }
+}
+
 struct PersistedMessage: Identifiable, Codable {
     var id: UUID
     let role: String
@@ -35,6 +68,7 @@ struct PersistedMessage: Identifiable, Codable {
     var imageFilename: String?
     var attachmentTitle: String?
     var document: AttachedDocument? = nil
+    var versions: ReplyVersions? = nil
 }
 
 struct ChatThread: Identifiable, Codable {
@@ -45,6 +79,32 @@ struct ChatThread: Identifiable, Codable {
     var compactedSummary: String
     var messages: [PersistedMessage]
     var compactedThroughCount: Int? = nil
+    var draft: DraftSnapshot? = nil
+    var project: String? = nil
+    var customTitle: String? = nil
+    var pinned: Bool? = nil
+    var archived: Bool? = nil
+    var trashedAt: Date? = nil
+
+    var isActive: Bool { archived != true && trashedAt == nil }
+
+    static func sortedForLibrary(_ lhs: Self, _ rhs: Self) -> Bool {
+        if (lhs.pinned == true) != (rhs.pinned == true) { return lhs.pinned == true }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+
+    var safeForStorage: Self {
+        var thread = self
+        if var draft = thread.draft {
+            draft.document = draft.document?.retainedCopy
+            thread.draft = draft
+        }
+        for index in thread.messages.indices where thread.messages[index].document?.keepInHistory == false {
+            thread.messages[index].document = nil
+        }
+        return thread
+    }
 
     // A legacy summary does not identify its last turn. Replay conservatively.
     var replayStart: Int {
@@ -93,7 +153,7 @@ final class ChatStore {
         self.imagesDir = chatsDir.appendingPathComponent("Images", isDirectory: true)
         self.encoder = JSONEncoder()
         self.encoder.dateEncodingStrategy = .iso8601
-        self.encoder.outputFormatting = [.prettyPrinted]
+        self.encoder.outputFormatting = [.sortedKeys]
         self.decoder = JSONDecoder()
         self.decoder.dateDecodingStrategy = .iso8601
     }
@@ -116,7 +176,7 @@ final class ChatStore {
                     unreadable += 1
                     continue
                 }
-                loaded.append(thread)
+                loaded.append(thread.safeForStorage)
             } catch {
                 unreadable += 1
             }
@@ -128,9 +188,99 @@ final class ChatStore {
         chatsDir.appendingPathComponent("\(thread.id.uuidString).json")
     }
 
-    func saveThread(_ thread: ChatThread) throws {
+    private var backupsDir: URL { chatsDir.appendingPathComponent("Sicherungen", isDirectory: true) }
+
+    private func backupURL(id: UUID, manual: Bool) -> URL {
+        let suffix = manual ? "-manuell.json" : "-auto.json"
+        return backupsDir.appendingPathComponent(id.uuidString + suffix)
+    }
+
+    func backup(_ thread: ChatThread, manual: Bool = true) throws {
+        try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
+        var stored = thread.safeForStorage
+        if !manual { stored.draft = nil }
+        try encoder.encode(stored).write(to: backupURL(id: thread.id, manual: manual), options: .atomic)
+    }
+
+    struct Backup: Identifiable {
+        let thread: ChatThread
+        let manual: Bool
+        let date: Date
+        var id: String { thread.id.uuidString + (manual ? "-manual" : "-auto") }
+    }
+
+    func backups() throws -> [Backup] {
+        try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
+        let urls = try FileManager.default.contentsOfDirectory(at: backupsDir, includingPropertiesForKeys: [.contentModificationDateKey])
+        return urls.compactMap { url -> Backup? in
+            let manual = url.lastPathComponent.hasSuffix("-manuell.json")
+            guard let data = try? Data(contentsOf: url),
+                  let thread = try? decoder.decode(ChatThread.self, from: data),
+                  url.lastPathComponent == backupURL(id: thread.id, manual: manual).lastPathComponent else { return nil }
+            let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? thread.updatedAt
+            return Backup(thread: thread.safeForStorage, manual: manual, date: date)
+        }.sorted { $0.date > $1.date }
+    }
+
+    /// Branches and restored copies have their own image IDs. Never overwrite the source.
+    func makeCopy(of source: ChatThread, title: String) throws -> ChatThread {
+        var copy = source.safeForStorage
+        copy.id = UUID()
+        copy.title = title
+        copy.customTitle = title
+        copy.pinned = nil
+        copy.trashedAt = nil
+        copy.archived = nil
+        copy.createdAt = Date()
+        copy.updatedAt = copy.createdAt
+        var added: [URL] = []
+        do {
+            for idx in copy.messages.indices {
+                let old = copy.messages[idx]
+                let newID = UUID()
+                if let name = old.imageFilename {
+                    guard name == Self.imageName(old.id) else { throw CocoaError(.fileReadCorruptFile) }
+                    let newName = Self.imageName(newID)
+                    let newPath = imagesDir.appendingPathComponent(newName)
+                    try FileManager.default.copyItem(at: imagesDir.appendingPathComponent(name), to: newPath)
+                    added.append(newPath)
+                    copy.messages[idx].imageFilename = newName
+                }
+                copy.messages[idx].id = newID
+            }
+            try saveThread(copy)
+            return copy
+        } catch {
+            for file in added { try? FileManager.default.removeItem(at: file) }
+            throw error
+        }
+    }
+
+    func saveThread(_ input: ChatThread) throws {
         try prepare()
-        try encoder.encode(thread).write(to: url(for: thread), options: .atomic)
+        let thread = input.safeForStorage
+        let path = url(for: thread)
+        if FileManager.default.fileExists(atPath: path.path) {
+            let previous = try decoder.decode(ChatThread.self, from: Data(contentsOf: path))
+            guard previous.id == thread.id else { throw CocoaError(.fileReadCorruptFile) }
+            // Preserve the previous committed conversation. Debounced draft updates
+            // must not rotate a useful backup or keep a discarded private draft.
+            if !previous.messages.isEmpty {
+                var before = previous.safeForStorage
+                var after = thread
+                before.draft = nil
+                after.draft = nil
+                after.updatedAt = before.updatedAt
+                if try encoder.encode(before) != encoder.encode(after) {
+                    try backup(before, manual: false)
+                }
+            } else if !thread.messages.isEmpty {
+                try backup(thread, manual: false)
+            }
+        } else if !thread.messages.isEmpty {
+            try backup(thread, manual: false)
+        }
+        try encoder.encode(thread).write(to: path, options: .atomic)
     }
 
     // Only operate on image files created for this specific message.

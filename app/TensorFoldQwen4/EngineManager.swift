@@ -3,6 +3,7 @@ import Combine
 import SwiftUI
 import UIKit
 import os
+import UserNotifications
 
 struct DeviceProbeSummary: Codable {
     var deviceName: String
@@ -65,6 +66,22 @@ struct ChatMessage: Identifiable {
     var toolRecords: [ToolExecutionRecord] = []
     var statsLine: String = ""
     var hitMaxOutput: Bool = false
+    var versions: ReplyVersions?
+    var replySnapshot: ReplySnapshot {
+        ReplySnapshot(content: content, thinking: thinking, toolRecords: toolRecords,
+                      statsLine: statsLine, hitMaxOutput: hitMaxOutput)
+    }
+
+    mutating func switchVersion(_ position: Int) -> Bool {
+        guard var list = versions, let selected = list.select(position, replacing: replySnapshot) else { return false }
+        content = selected.content
+        thinking = selected.thinking
+        toolRecords = selected.toolRecords
+        statsLine = selected.statsLine
+        hitMaxOutput = selected.hitMaxOutput
+        versions = list
+        return true
+    }
 
     init(
         id: UUID = UUID(),
@@ -77,7 +94,8 @@ struct ChatMessage: Identifiable {
         content: String = "",
         toolRecords: [ToolExecutionRecord] = [],
         statsLine: String = "",
-        hitMaxOutput: Bool = false
+        hitMaxOutput: Bool = false,
+        versions: ReplyVersions? = nil
     ) {
         self.id = id
         self.role = role
@@ -90,6 +108,7 @@ struct ChatMessage: Identifiable {
         self.toolRecords = toolRecords
         self.statsLine = statsLine
         self.hitMaxOutput = hitMaxOutput
+        self.versions = versions
     }
 }
 
@@ -321,11 +340,88 @@ private final class BigStackExecutor {
 
 @MainActor
 final class EngineManager: ObservableObject {
+    let pc = PCConnection()
+    private var pcSubscription: AnyCancellable?
+    private var responseTask: Task<Void, Never>?
+    private var sessionReady = false
+    private var allowStateSave = false
+    private var jobID: UUID?
+    private var permission: CheckedContinuation<Bool, Never>?
+    @Published var toolConfirmation: String?
+    @Published var isUnlocked = false
+    @Published var queue = PromptQueue() { didSet { saveState(queue, file: "Aufgaben") } }
+    @Published var preferences = PersonalSettings() {
+        didSet {
+            needsContextReplay = true
+            saveState(preferences, file: "Assistent")
+        }
+    }
+
+    private func saveState<T: Encodable>(_ value: T, file: String) {
+        guard allowStateSave else { return }
+        do { try AssistantFiles.write(value, file: file) }
+        catch { historyWarning = "\(file) konnte nicht gespeichert werden." }
+    }
+
+    var isRemoteMode: Bool { pc.enabled }
+    var canChat: Bool { pc.enabled ? pc.ready : handle != nil && !isLoadingModel }
+    var chatModelLabel: String { pc.enabled ? "PC · \(pc.model)" : loadedModelName ?? "Kein Modell geladen" }
+    var taskRoute: String { pc.enabled ? chatModelLabel + " · " + (pc.pairingID ?? "") : chatModelLabel }
+    var pendingCount: Int { queue.items.count }
+
+    @discardableResult
+    func enqueuePrompt(_ text: String) -> Bool {
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canChat, !prompt.isEmpty, queue.items.count < 64, prompt.count <= 32000, allowStateSave else {
+            lastError = "Aufgabe konnte nicht eingereiht werden. Prüfe Modell, Speicher und Länge."
+            return false
+        }
+        var copy = queue
+        copy.items.append(PendingPrompt(thread: activeThreadId, text: prompt, route: taskRoute, search: searchMode.rawValue))
+        do { try AssistantFiles.write(copy, file: "Aufgaben") }
+        catch { lastError = "Aufgabe konnte nicht gesichert werden."; return false }
+        queue = copy
+        scheduleNextPrompt()
+        return true
+    }
+
+    func scheduleNextPrompt() {
+        Task { @MainActor in
+            await Task.yield()
+            guard self.sessionReady, self.isUnlocked, self.canChat, !self.isGenerating, !self.isLoadingModel,
+                  UIApplication.shared.applicationState == .active,
+                  let item = self.queue.next(thread: self.activeThreadId, route: self.taskRoute),
+                  let i = self.queue.items.firstIndex(where: { $0.id == item.id }) else { return }
+            self.jobID = item.id
+            self.queue.items[i].stage = .running
+            self.sendPrompt(item.text, queuedSearch: SearchMode(rawValue: item.search) ?? .offline)
+        }
+    }
+
+    func answerPermission(_ allow: Bool) {
+        let pending = permission
+        permission = nil
+        toolConfirmation = nil
+        pending?.resume(returning: allow)
+    }
+
+    private func approve(_ call: ParsedToolCall) async -> Bool {
+        guard toolsEnabled, !preferences.disabledTools.contains(call.name), isUnlocked,
+              UIApplication.shared.applicationState == .active, !Task.isCancelled else { return false }
+        if call.name == "get_device_info" { return true }
+        let details = call.arguments.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "\n")
+        guard details.count <= 1400 else { return false }
+        return await withCheckedContinuation { pending in
+            self.permission = pending
+            self.toolConfirmation = (ToolCatalog.names[call.name] ?? call.name) + "\n" + details
+        }
+    }
+
     @Published var probe: DeviceProbeSummary?
     @Published var memoryRamp: MemoryRampSummary?
     @Published var nvmeBench: NvmeBenchSummary?
     @Published var probeRunning = false
-    @Published var probeStatus = "Ready"
+    @Published var probeStatus = "Bereit"
 
     @Published var localModels: [LocalModelInfo] = []
     @Published var loadedModelName: String?
@@ -351,13 +447,24 @@ final class EngineManager: ObservableObject {
     @Published var allowWebFetch: Bool = false { didSet { persistSettings() } }
     @Published var visionMaxTokens: UInt32 = 128 { didSet { persistSettings() } }
 
-    @Published var threads: [ChatThread] = []
+    @Published private(set) var allThreads: [ChatThread] = []
+    var threads: [ChatThread] { allThreads.filter(\.isActive).sorted(by: ChatThread.sortedForLibrary) }
+    var activeProject: String? { allThreads.first(where: { $0.id == activeThreadId })?.project }
+    private var restoringDraft = false
+    private var pendingDraftSave: Task<Void, Never>?
+    private var draftPhoto: Data?
+    private static let currentThreadKey = "tf.selectedThread"
     @Published var activeThreadId: UUID = UUID()
     @Published var compactedSummary: String = ""
     @Published var messages: [ChatMessage] = []
-    @Published var composerDraft: String = ""
-    @Published var composerImage: UIImage? = nil
-    @Published var composerDocument: AttachedDocument? = nil
+    @Published var composerDraft: String = "" { didSet { scheduleDraftSave() } }
+    @Published var composerImage: UIImage? = nil {
+        didSet {
+            draftPhoto = nil
+            scheduleDraftSave()
+        }
+    }
+    @Published var composerDocument: AttachedDocument? = nil { didSet { scheduleDraftSave() } }
     @Published var displayMetrics: FoldDisplayMetrics = .empty
     @Published var isGenerating = false
     @Published var statusBanner = ""
@@ -378,18 +485,18 @@ final class EngineManager: ObservableObject {
 
     let hfPresets: [HfPackPreset] = [
         HfPackPreset(
-            title: "FITQ 2.0 3.0 bpw (Mixed fq2..fq4 + fq6, Vision)",
-            subtitle: "34.38 GiB - 10/10 logic, 49/50 GSM8K, 51/57 MMLU, 6/6 vision",
+            title: "FITQ 2.0 3.0 bpw (Gemischt fq2–fq4 + fq6, Bildanalyse)",
+            subtitle: "34,38 GiB · 10/10 Logik, 49/50 GSM8K, 51/57 MMLU, 6/6 Bildanalyse",
             repo: "BobClawblaw/Qwen4-35B-A3B-FITQ2-3bpw-iOS"
         ),
         HfPackPreset(
             title: "EXL3 2.5 bpw (Abliterated v1 + Q4, Vision)",
-            subtitle: "31.66 GiB - Fastest Metal 4 NAX (9/10 logic, 6/6 vision)",
+            subtitle: "31,66 GiB · Metal 4 NAX (9/10 Logik, 6/6 Bildanalyse)",
             repo: "BobClawblaw/Qwen4-35B-A3B-Abliterated-v1-EXL3-2p5bpw-iOS"
         ),
         HfPackPreset(
             title: "EXL3 2.0 bpw (Abliterated v1 + Q4, Vision)",
-            subtitle: "29.79 GiB - Smallest Metal 4 NAX pack (9/10 thinking, 6/6 vision)",
+            subtitle: "29,79 GiB · Metal 4 NAX (9/10 Denkmodus, 6/6 Bildanalyse)",
             repo: "BobClawblaw/Qwen4-35B-A3B-Abliterated-v1-EXL3-2bpw-iOS"
         ),
     ]
@@ -448,6 +555,19 @@ final class EngineManager: ObservableObject {
 
     init() {
         restoreSettings()
+        pcSubscription = pc.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor in
+                self?.objectWillChange.send()
+                self?.scheduleNextPrompt()
+            }
+        }
+        do {
+            preferences = try AssistantFiles.read("Assistent", fallback: PersonalSettings())
+            queue = try AssistantFiles.read("Aufgaben", fallback: PromptQueue())
+            queue.recover()
+            allowStateSave = true
+        } catch { historyWarning = "Einstellungen oder Aufgaben nicht lesbar. Die gespeicherten Dateien bleiben geschützt." }
+        sessionReady = true
         loadSavedThreadsOnStartup()
 
         memoryWarningObserver = NotificationCenter.default.addObserver(
@@ -473,7 +593,7 @@ final class EngineManager: ObservableObject {
         }
         if d.object(forKey: PrefKey.maxNewTokens) != nil {
             let v = UInt32(d.integer(forKey: PrefKey.maxNewTokens))
-            if v >= 512 { maxNewTokens = v }
+            if v >= 128 { maxNewTokens = v }
         }
         if d.object(forKey: PrefKey.expertCacheMB) != nil {
             expertCacheMB = UInt32(max(0, d.integer(forKey: PrefKey.expertCacheMB)))
@@ -516,7 +636,7 @@ final class EngineManager: ObservableObject {
     private func loadSavedThreadsOnStartup() {
         do {
             let result = try chatStore.loadAllThreads()
-            threads = result.threads
+            allThreads = result.threads
             if result.unreadable > 0 {
                 historyWarning = "\(result.unreadable) Chatdatei(en) konnten nicht geladen werden. Die Dateien bleiben erhalten."
             }
@@ -524,7 +644,9 @@ final class EngineManager: ObservableObject {
             historyWarning = "Der Chatordner ist nicht verfügbar. \(error.localizedDescription)"
             return
         }
-        if let latest = threads.first {
+        let last = UserDefaults.standard.string(forKey: Self.currentThreadKey)
+        if let latest = allThreads.first(where: { $0.isActive && $0.id.uuidString == last })
+            ?? allThreads.first(where: { $0.isActive }) {
             applyLoadedThread(latest)
         } else {
             activeThreadId = UUID()
@@ -536,8 +658,32 @@ final class EngineManager: ObservableObject {
         }
     }
 
+    private func scheduleDraftSave() {
+        guard !restoringDraft else { return }
+        pendingDraftSave?.cancel()
+        let id = activeThreadId
+        pendingDraftSave = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard !Task.isCancelled, let self, self.activeThreadId == id, !self.isGenerating else { return }
+            self.persistActiveThread()
+        }
+    }
+
+    private func restoreDraft(_ draft: DraftSnapshot?) {
+        pendingDraftSave?.cancel()
+        pendingDraftSave = nil
+        restoringDraft = true
+        defer { restoringDraft = false }
+        composerDraft = draft?.text ?? ""
+        composerDocument = draft?.document?.retainedCopy
+        composerImage = draft?.photo.flatMap { UIImage(data: $0) }
+        draftPhoto = draft?.photo
+    }
+
     private func applyLoadedThread(_ thread: ChatThread) {
         activeThreadId = thread.id
+        UserDefaults.standard.set(thread.id.uuidString, forKey: Self.currentThreadKey)
+        restoreDraft(thread.draft)
         activeThreadCreatedAt = thread.createdAt
         compactedSummary = thread.compactedSummary
         messages = thread.messages.map { pm in
@@ -552,7 +698,8 @@ final class EngineManager: ObservableObject {
                 content: pm.content,
                 toolRecords: pm.toolRecords,
                 statsLine: pm.statsLine,
-                hitMaxOutput: pm.hitMaxOutput
+                hitMaxOutput: pm.hitMaxOutput,
+                versions: pm.versions
             )
         }
         compactedThroughCount = thread.replayStart
@@ -572,24 +719,44 @@ final class EngineManager: ObservableObject {
                 hitMaxOutput: m.hitMaxOutput,
                 imageFilename: m.imageFilename,
                 attachmentTitle: m.attachmentTitle,
-                document: m.document?.retainedCopy
+                document: m.document?.retainedCopy,
+                versions: m.versions
             )
         }
+        let previous = allThreads.first { $0.id == activeThreadId }
+        let document = composerDocument?.retainedCopy
+        let draft: DraftSnapshot? = composerDraft.isEmpty && document == nil && draftPhoto == nil
+            ? nil : DraftSnapshot(text: composerDraft, document: document, photo: draftPhoto)
+        let proposed = messages.isEmpty ? (draft?.text.isEmpty == false
+            ? String((draft?.text ?? "").prefix(48)) : "Entwurf") : ChatStore.deriveTitle(from: messages)
         return ChatThread(
             id: activeThreadId,
-            title: ChatStore.deriveTitle(from: messages),
+            title: previous?.customTitle ?? proposed,
             createdAt: activeThreadCreatedAt,
             updatedAt: Date(),
             compactedSummary: compactedSummary,
             messages: persisted,
-            compactedThroughCount: compactedThroughCount
+            compactedThroughCount: compactedThroughCount,
+            draft: draft,
+            project: previous?.project,
+            customTitle: previous?.customTitle,
+            pinned: previous?.pinned
         )
     }
 
     @discardableResult
     func persistActiveThread() -> Bool {
-        guard previousTurn == nil, !messages.isEmpty else { return true }
+        guard previousTurn == nil else { return true }
+        pendingDraftSave?.cancel()
+        pendingDraftSave = nil
+        guard !messages.isEmpty || !composerDraft.isEmpty || composerImage != nil ||
+              composerDocument?.keepInHistory == true || allThreads.contains(where: { $0.id == activeThreadId })
+        else { return true }
         do {
+            if let image = composerImage, draftPhoto == nil {
+                guard let data = image.jpegData(compressionQuality: 0.88) else { throw CocoaError(.fileWriteUnknown) }
+                draftPhoto = data
+            }
             for idx in messages.indices where messages[idx].imageFilename == nil {
                 if let image = messages[idx].image {
                     let name = try chatStore.saveImage(image, messageId: messages[idx].id)
@@ -598,8 +765,9 @@ final class EngineManager: ObservableObject {
             }
             let thread = snapshot()
             try chatStore.saveThread(thread)
-            threads.removeAll { $0.id == thread.id }
-            threads.insert(thread, at: 0)
+            allThreads.removeAll { $0.id == thread.id }
+            allThreads.insert(thread, at: 0)
+            UserDefaults.standard.set(thread.id.uuidString, forKey: Self.currentThreadKey)
             hasUnsavedChat = false
             return true
         } catch {
@@ -614,8 +782,8 @@ final class EngineManager: ObservableObject {
     func selectThread(_ thread: ChatThread) {
         guard !isGenerating else { return }
         if thread.id == activeThreadId { return }
-        guard persistActiveThread() else { return }
-        applyLoadedThread(thread)
+        guard persistActiveThread(), let fresh = allThreads.first(where: { $0.id == thread.id && $0.isActive }) else { return }
+        applyLoadedThread(fresh)
         lastError = nil
         if let h = handle {
             workQueue.async {
@@ -623,23 +791,112 @@ final class EngineManager: ObservableObject {
             }
         }
         refreshStats()
+        scheduleNextPrompt()
     }
 
     func deleteThread(_ thread: ChatThread) {
+        updateThread(thread) { $0.trashedAt = Date() }
+    }
+
+    private func updateThread(_ thread: ChatThread, edit: (inout ChatThread) -> Void) {
         guard !isGenerating else { return }
+        let current = thread.id == activeThreadId
+        if current && !persistActiveThread() { return }
+        guard let index = allThreads.firstIndex(where: { $0.id == thread.id }) else { return }
+        var changed = allThreads[index]
+        edit(&changed)
+        changed.updatedAt = Date()
         do {
-            let leftovers = try chatStore.deleteThread(thread)
-            if leftovers > 0 {
-                historyWarning = "Chat gelöscht. \(leftovers) Bilddatei(en) konnten nicht entfernt werden."
+            try chatStore.saveThread(changed)
+            let newProject = changed.project != allThreads[index].project
+            allThreads[index] = changed
+            if current && !changed.isActive {
+                startNewChat(saveCurrent: false)
+            } else if current && newProject {
+                hasActiveConversation = false
+                needsContextReplay = !messages.isEmpty
             }
-        } catch {
-            historyWarning = "Chat konnte nicht gelöscht werden. \(error.localizedDescription)"
-            return
+        } catch { historyWarning = "Der Chat konnte nicht geändert werden. \(error.localizedDescription)" }
+    }
+
+    func setProject(_ project: String?, for thread: ChatThread) {
+        let name = (project ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        updateThread(thread) { $0.project = name.isEmpty ? nil : name }
+    }
+
+    func renameThread(_ thread: ChatThread, title: String) {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        updateThread(thread) { $0.customTitle = clean; $0.title = clean }
+    }
+
+    func togglePin(_ thread: ChatThread) {
+        updateThread(thread) { $0.pinned = $0.pinned != true }
+    }
+
+    func archiveThread(_ thread: ChatThread) {
+        updateThread(thread) { $0.archived = true }
+    }
+
+    func restoreThread(_ thread: ChatThread) {
+        updateThread(thread) { $0.archived = nil; $0.trashedAt = nil }
+    }
+
+    func chooseReply(_ message: ChatMessage, at position: Int) {
+        guard !isGenerating, let idx = messages.firstIndex(where: { $0.id == message.id }),
+              messages[idx].role == "assistant", messages[idx].switchVersion(position) else { return }
+        if idx < compactedThroughCount || (compactedThroughCount == 0 && !compactedSummary.isEmpty) {
+            compactedSummary = ""
+            compactedThroughCount = 0
         }
-        threads.removeAll { $0.id == thread.id }
-        if thread.id == activeThreadId {
-            startNewChat(saveCurrent: false)
+        hasActiveConversation = false
+        needsContextReplay = true
+        persistActiveThread()
+    }
+
+    var hasPendingDraft: Bool {
+        !composerDraft.isEmpty || composerImage != nil || composerDocument != nil
+    }
+
+    /// Editing never overwrites later turns, drafts, or the original image files.
+    func branchForEditing(_ message: ChatMessage, text: String) throws {
+        guard !isGenerating, !hasPendingDraft, message.role == "user",
+              let idx = messages.firstIndex(where: { $0.id == message.id }),
+              persistActiveThread() else { throw CocoaError(.fileWriteUnknown) }
+        var original = snapshot()
+        original.messages = Array(original.messages.prefix(idx))
+        original.compactedSummary = ""
+        original.compactedThroughCount = 0
+        let image = message.image?.jpegData(compressionQuality: 0.88)
+        if message.image != nil && image == nil { throw CocoaError(.fileWriteUnknown) }
+        original.draft = DraftSnapshot(text: text, document: message.document?.retainedCopy, photo: image)
+        let copy = try chatStore.makeCopy(of: original, title: "Abzweigung · " + String(text.prefix(44)))
+        allThreads.insert(copy, at: 0)
+        applyLoadedThread(copy)
+        // A non-retained file can stay in memory while this new draft remains open.
+        if let document = message.document, !document.keepInHistory { composerDocument = document }
+        if (message.attachmentTitle != nil && message.document == nil) ||
+            (message.imageFilename != nil && message.image == nil) {
+            historyWarning = "Ein früherer Anhang fehlt. Bitte füge ihn vor dem Senden erneut hinzu."
         }
+        lastError = nil
+    }
+
+    func backupList() throws -> [ChatStore.Backup] { try chatStore.backups() }
+
+    func backupChats() throws -> Int {
+        guard !isGenerating, persistActiveThread() else { throw CocoaError(.fileWriteUnknown) }
+        for thread in allThreads { try chatStore.backup(thread) }
+        return allThreads.count
+    }
+
+    func restoreBackup(_ backup: ChatStore.Backup) throws {
+        guard !isGenerating, persistActiveThread() else { throw CocoaError(.fileWriteUnknown) }
+        let copy = try chatStore.makeCopy(of: backup.thread, title: "Wiederhergestellt · " + backup.thread.title)
+        allThreads.insert(copy, at: 0)
+        applyLoadedThread(copy)
+        lastError = nil
+        selectedTab = 2
     }
 
     func startNewChat(saveCurrent: Bool = true) {
@@ -647,6 +904,8 @@ final class EngineManager: ObservableObject {
         if saveCurrent && !persistActiveThread() { return }
         hasUnsavedChat = false
         activeThreadId = UUID()
+        restoreDraft(nil)
+        UserDefaults.standard.removeObject(forKey: Self.currentThreadKey)
         activeThreadCreatedAt = Date()
         messages.removeAll()
         compactedSummary = ""
@@ -665,6 +924,7 @@ final class EngineManager: ObservableObject {
     func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            answerPermission(false)
             persistActiveThread()
             guard !isGenerating, let h = handle else { return }
             wasCacheSuspendedForBackground = true
@@ -677,6 +937,7 @@ final class EngineManager: ObservableObject {
                 }
             }
         case .active:
+            scheduleNextPrompt()
             // Files may have arrived while TensorFold was in the background.
             if waitingForModel && !scanningModels && handle == nil && !isLoadingModel && !isDownloading && !isGenerating {
                 refreshLocalModels()
@@ -718,7 +979,7 @@ final class EngineManager: ObservableObject {
     func runFullAutoProbe() {
         guard !probeRunning else { return }
         probeRunning = true
-        probeStatus = "Probing Metal 4 device & compiling Qwen4 shaders..."
+        probeStatus = "Metal 4 wird geprüft, Qwen4-Shader werden kompiliert …"
         let docs = documentsURL
         workQueue.async {
             var info = TfIosDeviceInfo()
@@ -744,7 +1005,7 @@ final class EngineManager: ObservableObject {
 
             DispatchQueue.main.async {
                 self.probe = devSummary
-                self.probeStatus = "Running safe Metal memory ramp (leaving 768 MiB headroom)..."
+                self.probeStatus = "Speichertest läuft mit 768 MiB Reserve …"
             }
 
             var ramp = TfIosMemoryRampResult()
@@ -763,7 +1024,7 @@ final class EngineManager: ObservableObject {
 
             DispatchQueue.main.async {
                 self.memoryRamp = rampSummary
-                self.probeStatus = "Benchmarking uncached NVMe pread() latency & bandwidth..."
+                self.probeStatus = "NVMe-Latenz und Lesegeschwindigkeit werden gemessen …"
             }
 
             var nv = TfIosNvmeBenchResult()
@@ -798,13 +1059,13 @@ final class EngineManager: ObservableObject {
             DispatchQueue.main.async {
                 self.nvmeBench = nvSummary
                 self.probeRunning = false
-                self.probeStatus = "Probe complete (saved Documents/probe_report.json)"
+                self.probeStatus = "Test beendet. Bericht unter Documents/probe_report.json."
             }
         }
     }
 
     private func loadPreferredModelIfNeeded() {
-        guard autoLoadLastModel, handle == nil, !isLoadingModel, !isGenerating, !isDownloading,
+        guard !pc.enabled, autoLoadLastModel, handle == nil, !isLoadingModel, !isGenerating, !isDownloading,
               let model = ModelDiscovery.preferred(in: localModels, lastName: lastLoadedModelName)
         else { return }
         loadModel(model)
@@ -872,7 +1133,7 @@ final class EngineManager: ObservableObject {
             }
             self.hasLinkedFolder = bookmark != nil
             self.localModels = found
-            if initial && found.isEmpty { self.selectedTab = 1 }
+            if initial && found.isEmpty && !self.pc.enabled { self.selectedTab = 1 }
             if linking != nil, let selection {
                 self.loadModel(selection)
             } else if autoload {
@@ -929,7 +1190,7 @@ final class EngineManager: ObservableObject {
             try FileManager.default.removeItem(at: model.path)
             lastError = nil
         } catch {
-            lastError = "Delete failed: \(error.localizedDescription)"
+            lastError = "Löschen fehlgeschlagen: \(error.localizedDescription)"
         }
         refreshLocalModels(autoload: false)
     }
@@ -962,7 +1223,7 @@ final class EngineManager: ObservableObject {
         activeFolderAccess = access
         isLoadingModel = true
         lastError = nil
-        loadStage = "opening"
+        loadStage = "Öffnen"
         loadProgress = 0
         loadDetail = model.name
 
@@ -1009,7 +1270,8 @@ final class EngineManager: ObservableObject {
                     self.hasActiveConversation = false
                     self.needsContextReplay = !self.messages.isEmpty
                     self.wasCacheSuspendedForBackground = false
-                    self.loadDetail = hasVis ? "Loaded (Vision Ready)" : "Loaded"
+                    self.loadDetail = hasVis ? "Mit Bildanalyse geladen" : "Geladen"
+                    self.scheduleNextPrompt()
                     self.selectedTab = 2
                     self.refreshStats()
                 } else {
@@ -1098,7 +1360,7 @@ final class EngineManager: ObservableObject {
         let summarySys = "Summarize the following conversation factually and concisely as dense bullet points. Preserve key facts, decisions, names, numbers, file details, code, and open tasks."
         let summaryPrompt = "<|im_start|>system\n\(summarySys)<|im_end|>\n<|im_start|>user\n\(transcript)<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
-        self.statusBanner = "Compacting earlier conversation..."
+        self.statusBanner = "Frühere Nachrichten werden zusammengefasst …"
         self.logBreadcrumb("compact_begin msgs=\(actualEnd - compactedThroughCount) chars=\(transcript.count)")
 
         let sumResult: (rc: Int32, text: String) = await workQueue.run {
@@ -1154,6 +1416,7 @@ final class EngineManager: ObservableObject {
                 self.isGenerating = false
                 self.statusBanner = ""
                 self.refreshStats()
+                self.scheduleNextPrompt()
             }
             let cap = max(self.currentContextCapacity, self.contextLength)
             let ok = await self.runCompaction(h: h, priorMessages: snapshot, contextCapacity: cap, keepTail: min(2, snapshot.count))
@@ -1181,8 +1444,12 @@ final class EngineManager: ObservableObject {
         let userIdx = messages.count - 2
         guard messages[userIdx].role == "user" else { return }
         let prevUser = messages[userIdx]
-        guard handle != nil, !isLoadingModel else {
+        guard canChat else {
             lastError = "Lade zuerst ein Modell. Die bisherige Antwort bleibt erhalten."
+            return
+        }
+        if isRemoteMode && prevUser.attachmentTitle != nil {
+            lastError = "Hänge die Datei für eine neue PC-Antwort erneut an und bestätige den Versand."
             return
         }
         if prevUser.attachmentTitle != nil && (prevUser.attachedText ?? "").isEmpty {
@@ -1193,7 +1460,7 @@ final class EngineManager: ObservableObject {
             lastError = "Das Foto fehlt. Hänge das Bild bitte erneut an."
             return
         }
-        if prevUser.image != nil && !modelHasVision {
+        if prevUser.image != nil && (isRemoteMode || !modelHasVision) {
             lastError = "Lade ein Modell mit Bildunterstützung."
             return
         }
@@ -1217,17 +1484,22 @@ final class EngineManager: ObservableObject {
         image: UIImage? = nil,
         document: AttachedDocument? = nil,
         voice: VoiceManager? = nil,
-        appendToAssistantIndex: Int? = nil
+        appendToAssistantIndex: Int? = nil,
+        queuedSearch: SearchMode? = nil
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!trimmed.isEmpty || image != nil || document != nil), !isGenerating, let h = handle else { return }
+        guard (!trimmed.isEmpty || image != nil || document != nil), !isGenerating, canChat else { return }
+        let remote = isRemoteMode
+        if remote && image != nil { lastError = "Fotos brauchen ein lokales Bildmodell."; return }
+        let hSnapshot = handle
+        let route = taskRoute
 
         let priorMessagesSnapshot = messages
         let defaultPrompt: String
         if image != nil {
-            defaultPrompt = "Describe this image in detail."
+            defaultPrompt = "Beschreibe dieses Foto ausführlich."
         } else if let doc = document {
-            defaultPrompt = "Summarize and analyze \(doc.filename)."
+            defaultPrompt = "Fasse diese Datei zusammen und analysiere sie: \(doc.filename)."
         } else {
             defaultPrompt = ""
         }
@@ -1260,23 +1532,26 @@ final class EngineManager: ObservableObject {
 
         let replyID = messages[assistantIdx].id
         isGenerating = true
-        statusBanner = image != nil ? "Encoding photo on Metal vision tower..." : ""
+        statusBanner = image != nil ? "Foto wird verarbeitet …" : ""
         lastError = nil
         UIApplication.shared.isIdleTimerDisabled = true
         voice?.beginAssistantStream()
 
         let thinking = enableThinking
         let temp = temperature
-        let maxTok = maxNewTokens
-        let searching = !isContinuation && searchMode.wants(trimmed)
-        let useTools = toolsEnabled && !searching && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
+        let state = ProcessInfo.processInfo
+        let maxTok = preferences.outputCap(maxNewTokens, hot: state.thermalState == .serious || state.thermalState == .critical, low: state.isLowPowerModeEnabled)
+        let personal = preferences.context(userPrompt, project: activeProject)
+        let refreshPersonal = preferences.useNotes && !preferences.notes.isEmpty
+        let searching = !remote && !isContinuation && (queuedSearch ?? searchMode).wants(trimmed)
+        let useTools = toolsEnabled && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
         let allowWeb = false
         let imgMaxTok = visionMaxTokens
         let docsURL = documentsURL
         let allowAutoCompact = autoCompactEnabled
 
         // Convert UIImage to tight RGB bytes off the main thread inside our async Task.
-        Task {
+        responseTask = Task {
             var completed = false
             self.logBreadcrumb("send_begin img=\(image != nil) doc=\(document != nil) cont=\(isContinuation)")
             defer {
@@ -1287,7 +1562,11 @@ final class EngineManager: ObservableObject {
                 if let original = self.previousTurn {
                     self.previousTurn = nil
                     let replyText = self.messages[assistantIdx].content
-                    if !HistoryContext.acceptReplacement(completed: completed, content: replyText) {
+                    if HistoryContext.acceptReplacement(completed: completed, content: replyText) {
+                        var versions = original.reply.versions ?? ReplyVersions()
+                        versions.recordReplacement(of: original.reply.replySnapshot)
+                        self.messages[assistantIdx].versions = versions
+                    } else {
                         self.messages.replaceSubrange((assistantIdx - 1)...assistantIdx,
                                                       with: [original.user, original.reply])
                         self.compactedSummary = original.summary
@@ -1302,12 +1581,24 @@ final class EngineManager: ObservableObject {
                 self.persistActiveThread()
                 self.refreshStats()
                 self.logBreadcrumb("send_end")
+                self.responseTask = nil
+                if let job = self.jobID {
+                    self.jobID = nil
+                    self.queue.finish(job, success: completed)
+                }
+                if completed && self.preferences.notify && UIApplication.shared.applicationState != .active {
+                    let note = UNMutableNotificationContent()
+                    note.title = "TensorFold"
+                    note.body = "Eine Antwort ist fertig."
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: replyID.uuidString, content: note, trigger: nil), withCompletionHandler: nil)
+                }
+                self.scheduleNextPrompt()
             }
 
             var effectiveUserPrompt = originalPrompt
             if searching {
                 self.statusBanner = FoldSearch.address(trimmed) == nil ? "Websuche läuft …" : "Lese Webseite …"
-                let task = Task { try await FoldSearch.lookup(trimmed) }
+                let task = Task { try await FoldSearch.research(trimmed) }
                 self.searchTask = task
                 defer { self.searchTask = nil }
                 do {
@@ -1315,6 +1606,7 @@ final class EngineManager: ObservableObject {
                     try Task.checkCancellation()
                     guard !task.isCancelled else { throw CancellationError() }
                     let hits = Array(found.prefix(self.contextLength <= 4096 ? 3 : 5))
+                    guard !hits.isEmpty else { throw WebIssue.empty }
                     let budget = min(3000, Int(self.contextLength) / 2) / hits.count
                     var evidence = [String]()
                     for (i, hit) in hits.enumerated() {
@@ -1333,10 +1625,36 @@ final class EngineManager: ObservableObject {
                 }
             }
 
+            guard !Task.isCancelled else { return }
+            if remote {
+                guard self.isRemoteMode, self.taskRoute == route else {
+                    self.lastError = "PC-Verbindung hat sich geändert. Bitte versuche es erneut."
+                    return
+                }
+                self.statusBanner = "Antwort vom PC …"
+                self.needsContextReplay = true
+                self.hasActiveConversation = false
+                var turns = priorMessagesSnapshot.suffix(16).map { (role: $0.role, content: String($0.content.prefix(3000))) }
+                turns.append((role: "user", content: effectiveUserPrompt))
+                do {
+                    let answer = try await self.pc.chat(system: personal, messages: turns)
+                    try Task.checkCancellation()
+                    self.messages[assistantIdx].content += answer
+                    self.messages[assistantIdx].statsLine = self.chatModelLabel
+                    voice?.feedStreamedText(answer)
+                    voice?.flushStreamedSpeech()
+                    completed = true
+                } catch {
+                    if !Task.isCancelled { self.lastError = error.localizedDescription }
+                }
+                return
+            }
+            guard let h = hSnapshot else { return }
+
             var rgbPayload: (data: Data, width: UInt32, height: UInt32)? = nil
             if let uiImg = image {
                 if !self.modelHasVision {
-                    self.lastError = "Attached photo ignored: this model pack does not include vision-bf16.safetensors."
+                    self.lastError = "Dieses Modell unterstützt keine Fotos."
                     return
                 }
                 let targetSide = ImageRgbConverter.maxSideForTokens(imgMaxTok)
@@ -1344,7 +1662,7 @@ final class EngineManager: ObservableObject {
                     ImageRgbConverter.toRgbBytes(uiImg, maxSide: targetSide)
                 }.value
                 guard rgbPayload != nil else {
-                    self.lastError = "Failed to decode attached image."
+                    self.lastError = "Foto konnte nicht gelesen werden."
                     return
                 }
             }
@@ -1369,13 +1687,13 @@ final class EngineManager: ObservableObject {
 
             let thinkOpen = thinking ? "<think>\n" : "<think>\n\n</think>\n\n"
             let mediaTag = (rgbPayload != nil) ? "<|vision_start|><|image_pad|><|vision_end|>" : ""
-            let needsFullReset = searching || !self.hasActiveConversation || self.needsContextReplay
+            let needsFullReset = refreshPersonal || document != nil || searching || !self.hasActiveConversation || self.needsContextReplay
 
             var turnPrompt: String
             if needsFullReset {
-                let sys = self.buildSystemPrompt(useTools: useTools, allowWeb: allowWeb, summary: self.compactedSummary)
-                if (searching || self.needsContextReplay) && !priorMessagesSnapshot.isEmpty {
-                    self.statusBanner = "Restoring conversation context..."
+                let sys = self.buildSystemPrompt(useTools: useTools, allowWeb: allowWeb, summary: self.compactedSummary) + "\n" + personal
+                if !priorMessagesSnapshot.isEmpty {
+                    self.statusBanner = "Chat-Kontext wird geladen …"
                     turnPrompt = self.buildReplayPrompt(
                         priorMessages: priorMessagesSnapshot,
                         summary: self.compactedSummary,
@@ -1406,9 +1724,10 @@ final class EngineManager: ObservableObject {
             var finalMetalBytes: UInt64 = 0
 
             for round in 0...maxToolRounds {
+                if Task.isCancelled { break }
                 let isToolFollowup = (round > 0)
                 if isToolFollowup {
-                    self.statusBanner = "Continuing after tool result..."
+                    self.statusBanner = "Werkzeugergebnis wird ausgewertet …"
                 } else if currentImage == nil {
                     self.statusBanner = ""
                 }
@@ -1488,7 +1807,7 @@ final class EngineManager: ObservableObject {
                 if result.rc != 0 {
                     self.hasActiveConversation = false
                     self.needsContextReplay = true
-                    self.lastError = "Generate failed (\(result.rc)): \(result.err)"
+                    self.lastError = "Antwort fehlgeschlagen (\(result.rc)): \(result.err)"
                     break
                 }
 
@@ -1527,8 +1846,14 @@ final class EngineManager: ObservableObject {
 
                 var toolResponseBlocks: [String] = []
                 for call in parsed.calls {
-                    self.statusBanner = "Running tool: \(call.name)..."
-                    let rec = await ToolRuntime.execute(call, allowWebFetch: allowWeb, documentsURL: docsURL)
+                    self.statusBanner = "Werkzeug läuft: \(call.name)..."
+                    let rec: ToolExecutionRecord
+                    if await self.approve(call) && !Task.isCancelled {
+                        rec = await ToolRuntime.execute(call, allowWebFetch: allowWeb, documentsURL: docsURL)
+                    } else {
+                        rec = ToolExecutionRecord(name: call.name, argumentsSummary: "", output: "Zugriff abgelehnt", durationMs: 0, isError: true)
+                    }
+                    guard !Task.isCancelled else { return }
                     if assistantIdx < self.messages.count {
                         self.messages[assistantIdx].toolRecords.append(rec)
                     }
@@ -1639,6 +1964,8 @@ final class EngineManager: ObservableObject {
     }
 
     func cancelGeneration() {
+        responseTask?.cancel()
+        answerPermission(false)
         searchTask?.cancel()
         activeTokenBox?.cancelled = true
     }
@@ -1651,7 +1978,7 @@ final class EngineManager: ObservableObject {
         activeDownloadTask?.cancel()
         activeDownloadTask = nil
         isDownloading = false
-        downloadStatus = "Download cancelled (partial files kept for resume)"
+        downloadStatus = "Download gestoppt. Bisherige Daten können weiterverwendet werden."
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -1768,7 +2095,7 @@ final class EngineManager: ObservableObject {
             stateLock.unlock()
 
             guard let http = response as? HTTPURLResponse else {
-                httpError = NSError(domain: "HF", code: 10, userInfo: [NSLocalizedDescriptionKey: "Non-HTTP response"])
+                httpError = NSError(domain: "HF", code: 10, userInfo: [NSLocalizedDescriptionKey: "Keine gültige HTTP-Antwort"])
                 completionHandler(.cancel)
                 return
             }
@@ -1802,10 +2129,10 @@ final class EngineManager: ObservableObject {
             } else if http.statusCode == 416 {
                 // Range not satisfiable: stale partial file; clear it so retry starts cleanly.
                 try? fm.removeItem(at: destPartURL)
-                httpError = NSError(domain: "HF", code: 416, userInfo: [NSLocalizedDescriptionKey: "HTTP 416 range mismatch (restarting file)"])
+                httpError = NSError(domain: "HF", code: 416, userInfo: [NSLocalizedDescriptionKey: "HTTP 416 · Abweichende Dateigröße. Download startet neu."])
                 completionHandler(.cancel)
             } else {
-                httpError = NSError(domain: "HF", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) downloading file"])
+                httpError = NSError(domain: "HF", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) beim Herunterladen"])
                 completionHandler(.cancel)
             }
         }
@@ -1857,7 +2184,7 @@ final class EngineManager: ObservableObject {
             if let hErr = httpError {
                 cont?.resume(throwing: hErr)
             } else if wasStall {
-                cont?.resume(throwing: NSError(domain: "HF", code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "Connection stalled (no data for 30s)"]))
+                cont?.resume(throwing: NSError(domain: "HF", code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "Verbindung unterbrochen. Seit 30 Sekunden keine Daten empfangen."]))
             } else if let err = error {
                 if (err as NSError).code == NSURLErrorCancelled && Task.isCancelled {
                     cont?.resume(throwing: CancellationError())
@@ -1865,7 +2192,7 @@ final class EngineManager: ObservableObject {
                     cont?.resume(throwing: err)
                 }
             } else if expectedSize > 0 && finalBytes < expectedSize {
-                cont?.resume(throwing: NSError(domain: "HF", code: 11, userInfo: [NSLocalizedDescriptionKey: "Short download (\(finalBytes)/\(expectedSize) bytes)"]))
+                cont?.resume(throwing: NSError(domain: "HF", code: 11, userInfo: [NSLocalizedDescriptionKey: "Download unvollständig (\(finalBytes)/\(expectedSize) Bytes)"]))
             } else {
                 onProgress(finalBytes, currentSpeedMBs)
                 cont?.resume(returning: finalBytes)
@@ -1912,7 +2239,7 @@ final class EngineManager: ObservableObject {
                 let prog = min(1.0, Double(overall) / Double(totalBytes))
                 let recMB = Double(recBytes) / (1024.0 * 1024.0)
                 let ovGiB = Double(overall) / giB
-                let speedStr = speedMBs > 0.05 ? String(format: "%.1f MB/s", speedMBs) : "connecting..."
+                let speedStr = speedMBs > 0.05 ? String(format: "%.1f MB/s", speedMBs) : "Verbinde …"
                 Task { @MainActor in
                     self.downloadProgress = prog
                     self.downloadStatus = String(
@@ -1940,30 +2267,30 @@ final class EngineManager: ObservableObject {
                 let waitSec = min(8, attempt * 2)
                 await MainActor.run {
                     self.downloadStatus = String(
-                        format: "Resuming %@ from %.0f MB (retry %d/%d in %ds: %@)",
+                        format: "%@ ab %.0f MB fortsetzen (Versuch %d/%d in %d s: %@)",
                         fileName, resumeMB, attempt, maxAttempts, waitSec, error.localizedDescription
                     )
                 }
                 try await Task.sleep(nanoseconds: UInt64(waitSec) * 1_000_000_000)
             }
         }
-        throw NSError(domain: "HF", code: 12, userInfo: [NSLocalizedDescriptionKey: "Exceeded retries for \(fileName)"])
+        throw NSError(domain: "HF", code: 12, userInfo: [NSLocalizedDescriptionKey: "Zu viele Versuche für \(fileName)"])
     }
 
     func downloadPackFromHuggingFace() {
         guard !isDownloading else { return }
         let repo = hfRepoId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !repo.isEmpty, repo.contains("/") else {
-            lastError = "Enter a valid Hugging Face repo id (e.g. BobClawblaw/Qwen4-35B-A3B-Abliterated-v1-EXL3-2p5bpw-iOS)"
+            lastError = "Gib eine Hugging-Face-Adresse im Format Anbieter/Modell ein."
             return
         }
         guard let apiURL = URL(string: "https://huggingface.co/api/models/\(repo)?blobs=true") else {
-            lastError = "Invalid Hugging Face repo id"
+            lastError = "Ungültiger Hugging-Face-Projektname"
             return
         }
         isDownloading = true
         downloadProgress = 0
-        downloadStatus = "Fetching file list from Hugging Face..."
+        downloadStatus = "Dateiliste von Hugging Face wird geladen …"
         lastError = nil
         UIApplication.shared.isIdleTimerDisabled = true
 
@@ -1987,7 +2314,7 @@ final class EngineManager: ObservableObject {
             do {
                 let (data, resp) = try await apiSession.data(from: apiURL)
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-                    throw NSError(domain: "HF", code: 1, userInfo: [NSLocalizedDescriptionKey: "Hugging Face API returned error for \(repo)"])
+                    throw NSError(domain: "HF", code: 1, userInfo: [NSLocalizedDescriptionKey: "Hugging Face meldet einen Fehler für \(repo)"])
                 }
                 struct HfSibling: Decodable {
                     let rfilename: String
@@ -2009,7 +2336,7 @@ final class EngineManager: ObservableObject {
                         return (a.size ?? 0) < (b.size ?? 0)
                     }
                 guard !wanted.isEmpty else {
-                    throw NSError(domain: "HF", code: 2, userInfo: [NSLocalizedDescriptionKey: "No model files found in \(repo)"])
+                    throw NSError(domain: "HF", code: 2, userInfo: [NSLocalizedDescriptionKey: "Keine Modelldateien gefunden in \(repo)"])
                 }
 
                 let destDir = rootURL.appendingPathComponent(folderName, isDirectory: true)
@@ -2031,7 +2358,7 @@ final class EngineManager: ObservableObject {
                         let totGiB = Double(totalBytes) / giB
                         await MainActor.run {
                             self.downloadProgress = prog
-                            self.downloadStatus = String(format: "Verified %@ | %.2f / %.2f GiB (%d/%d)", item.rfilename, doneGiB, totGiB, idx + 1, wanted.count)
+                            self.downloadStatus = String(format: "Größe geprüft · %@ | %.2f / %.2f GiB (%d/%d)", item.rfilename, doneGiB, totGiB, idx + 1, wanted.count)
                         }
                         continue
                     }
@@ -2051,28 +2378,28 @@ final class EngineManager: ObservableObject {
                     doneBytes += actual
                     let doneGiB = Double(doneBytes) / giB
                     let totGiB = Double(totalBytes) / giB
-                    await MainActor.run {
+                    await MainActor.run { [doneBytes] in
                         self.downloadProgress = min(1.0, Double(doneBytes) / Double(totalBytes))
-                        self.downloadStatus = String(format: "Downloaded %.2f / %.2f GiB (%d/%d files)", doneGiB, totGiB, idx + 1, wanted.count)
+                        self.downloadStatus = String(format: "Geladen: %.2f / %.2f GiB (%d/%d Dateien)", doneGiB, totGiB, idx + 1, wanted.count)
                     }
                 }
 
-                await MainActor.run {
+                await MainActor.run { [doneBytes] in
                     self.isDownloading = false
                     self.downloadProgress = 1.0
-                    self.downloadStatus = "Downloaded \(folderName) (\(String(format: "%.2f GiB", Double(doneBytes) / giB)))"
+                    self.downloadStatus = "Geladen \(folderName) (\(String(format: "%.2f GiB", Double(doneBytes) / giB)))"
                     self.refreshLocalModels()
                 }
             } catch is CancellationError {
                 await MainActor.run {
                     self.isDownloading = false
-                    self.downloadStatus = "Download cancelled (partial progress kept for Range resume)"
+                    self.downloadStatus = "Download gestoppt. Der bisherige Fortschritt bleibt erhalten."
                 }
             } catch {
                 await MainActor.run {
                     self.isDownloading = false
-                    self.lastError = "Hugging Face download failed: \(error.localizedDescription)"
-                    self.downloadStatus = "Paused on error (tap Download to resume from last byte)"
+                    self.lastError = "Download von Hugging Face fehlgeschlagen: \(error.localizedDescription)"
+                    self.downloadStatus = "Pausiert. Zum Fortsetzen erneut auf „Laden“ tippen."
                 }
             }
         }
@@ -2093,12 +2420,12 @@ final class EngineManager: ObservableObject {
     func fetchLanPacks() {
         guard !isFetchingLanPacks else { return }
         guard let baseStr = normalizedLanBaseURL(), let packsURL = URL(string: "\(baseStr)/packs.json") else {
-            lastError = "Invalid LAN server URL (example: http://<mac-ip>:8765)"
+            lastError = "Ungültige Serveradresse. Beispiel: http://192.168.1.10:8765"
             return
         }
         isFetchingLanPacks = true
         lastError = nil
-        downloadStatus = "Connecting to \(baseStr)..."
+        downloadStatus = "Verbindungsaufbau mit \(baseStr)..."
 
         Task.detached {
             let cfg = URLSessionConfiguration.default
@@ -2110,7 +2437,7 @@ final class EngineManager: ObservableObject {
             do {
                 let (data, resp) = try await session.data(from: packsURL)
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-                    throw NSError(domain: "LAN", code: 1, userInfo: [NSLocalizedDescriptionKey: "Server returned HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0) for /packs.json"])
+                    throw NSError(domain: "LAN", code: 1, userInfo: [NSLocalizedDescriptionKey: "Server meldet HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0) für /packs.json"])
                 }
                 struct PacksResp: Decodable { let packs: [LanPackInfo] }
                 let decoded = try JSONDecoder().decode(PacksResp.self, from: data)
@@ -2118,14 +2445,14 @@ final class EngineManager: ObservableObject {
                     self.lanPacks = decoded.packs
                     self.isFetchingLanPacks = false
                     self.downloadStatus = decoded.packs.isEmpty
-                        ? "Server responded, but no packs were listed."
-                        : "Found \(decoded.packs.count) LAN pack(s). Tap Download on any pack."
+                        ? "Der Server ist erreichbar, bietet aber keine Modelle an."
+                        : "Verfügbare Modelle im Netzwerk: \(decoded.packs.count)."
                 }
             } catch {
                 await MainActor.run {
                     self.isFetchingLanPacks = false
-                    self.lastError = "LAN browse failed: \(error.localizedDescription)"
-                    self.downloadStatus = "Could not reach \(baseStr)"
+                    self.lastError = "Netzwerksuche fehlgeschlagen: \(error.localizedDescription)"
+                    self.downloadStatus = "Nicht erreichbar: \(baseStr)"
                 }
             }
         }
@@ -2134,12 +2461,12 @@ final class EngineManager: ObservableObject {
     func downloadLanPack(_ pack: LanPackInfo) {
         guard !isDownloading else { return }
         guard let baseStr = normalizedLanBaseURL() else {
-            lastError = "Invalid LAN server URL"
+            lastError = "Ungültige Serveradresse"
             return
         }
         let encodedPack = pack.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? pack.name
         guard let manifestURL = URL(string: "\(baseStr)/packs/\(encodedPack)/manifest.json") else {
-            lastError = "Invalid pack manifest URL"
+            lastError = "Ungültige Adresse für die Dateiliste"
             return
         }
         downloadPackFromLANManifest(
@@ -2152,7 +2479,7 @@ final class EngineManager: ObservableObject {
     func downloadPackFromLAN() {
         guard !isDownloading else { return }
         guard let baseStr = normalizedLanBaseURL(), let manifestURL = URL(string: "\(baseStr)/manifest.json") else {
-            lastError = "Invalid LAN server URL"
+            lastError = "Ungültige Serveradresse"
             return
         }
         downloadPackFromLANManifest(
@@ -2165,7 +2492,7 @@ final class EngineManager: ObservableObject {
     private func downloadPackFromLANManifest(manifestURL: URL, filesBaseURL: String, fallbackName: String) {
         isDownloading = true
         downloadProgress = 0
-        downloadStatus = "Fetching manifest for \(fallbackName)..."
+        downloadStatus = "Lade Dateiliste für \(fallbackName)..."
         lastError = nil
         UIApplication.shared.isIdleTimerDisabled = true
 
@@ -2189,7 +2516,7 @@ final class EngineManager: ObservableObject {
             do {
                 let (data, resp) = try await metaSession.data(from: manifestURL)
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-                    throw NSError(domain: "LAN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to fetch manifest (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0))"])
+                    throw NSError(domain: "LAN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Dateiliste nicht verfügbar (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0))"])
                 }
                 struct PackFile: Decodable { let name: String; let size: UInt64 }
                 struct Manifest: Decodable { let model_name: String; let files: [PackFile] }
@@ -2201,7 +2528,7 @@ final class EngineManager: ObservableObject {
                     return a.size < b.size
                 }
                 guard !wanted.isEmpty else {
-                    throw NSError(domain: "LAN", code: 3, userInfo: [NSLocalizedDescriptionKey: "Empty manifest for \(manifest.model_name)"])
+                    throw NSError(domain: "LAN", code: 3, userInfo: [NSLocalizedDescriptionKey: "Leere Dateiliste für \(manifest.model_name)"])
                 }
 
                 let destDir = rootURL.appendingPathComponent(manifest.model_name, isDirectory: true)
@@ -2221,14 +2548,14 @@ final class EngineManager: ObservableObject {
                         let totGiB = Double(totalBytes) / giB
                         await MainActor.run {
                             self.downloadProgress = prog
-                            self.downloadStatus = String(format: "Verified %@ | %.2f / %.2f GiB (%d/%d)", item.name, doneGiB, totGiB, idx + 1, wanted.count)
+                            self.downloadStatus = String(format: "Größe geprüft · %@ | %.2f / %.2f GiB (%d/%d)", item.name, doneGiB, totGiB, idx + 1, wanted.count)
                         }
                         continue
                     }
 
                     let encodedName = item.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? item.name
                     guard let fileURL = URL(string: "\(filesBaseURL)/\(encodedName)") else {
-                        throw NSError(domain: "LAN", code: 4, userInfo: [NSLocalizedDescriptionKey: "Invalid file URL for \(item.name)"])
+                        throw NSError(domain: "LAN", code: 4, userInfo: [NSLocalizedDescriptionKey: "Ungültige Dateiadresse für \(item.name)"])
                     }
                     let actual = try await self.downloadFileWithResume(
                         from: fileURL,
@@ -2243,28 +2570,28 @@ final class EngineManager: ObservableObject {
                     doneBytes += actual
                     let doneGiB = Double(doneBytes) / giB
                     let totGiB = Double(totalBytes) / giB
-                    await MainActor.run {
+                    await MainActor.run { [doneBytes] in
                         self.downloadProgress = min(1.0, Double(doneBytes) / Double(totalBytes))
-                        self.downloadStatus = String(format: "Downloaded %.2f / %.2f GiB (%d/%d files)", doneGiB, totGiB, idx + 1, wanted.count)
+                        self.downloadStatus = String(format: "Geladen: %.2f / %.2f GiB (%d/%d Dateien)", doneGiB, totGiB, idx + 1, wanted.count)
                     }
                 }
 
-                await MainActor.run {
+                await MainActor.run { [doneBytes] in
                     self.isDownloading = false
                     self.downloadProgress = 1.0
-                    self.downloadStatus = "Downloaded \(manifest.model_name) (\(String(format: "%.2f GiB", Double(doneBytes) / giB)))"
+                    self.downloadStatus = "Geladen \(manifest.model_name) (\(String(format: "%.2f GiB", Double(doneBytes) / giB)))"
                     self.refreshLocalModels()
                 }
             } catch is CancellationError {
                 await MainActor.run {
                     self.isDownloading = false
-                    self.downloadStatus = "LAN download cancelled (partial progress kept for Range resume)"
+                    self.downloadStatus = "Netzwerkdownload gestoppt. Der bisherige Fortschritt bleibt erhalten."
                 }
             } catch {
                 await MainActor.run {
                     self.isDownloading = false
-                    self.lastError = "LAN download failed: \(error.localizedDescription)"
-                    self.downloadStatus = "Paused on error (tap Download to resume from last byte)"
+                    self.lastError = "Netzwerkdownload fehlgeschlagen: \(error.localizedDescription)"
+                    self.downloadStatus = "Pausiert. Zum Fortsetzen erneut auf „Laden“ tippen."
                 }
             }
         }

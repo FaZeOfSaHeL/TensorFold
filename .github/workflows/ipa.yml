@@ -19,45 +19,6 @@ jobs:
       - name: Run standalone Swift tests
         run: bash tests/run.sh
 
-  icon-update:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[icon-update]')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Fetch and verify the previous unsigned 0.7.0 artifact for the icon update
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18056605877/zip" > original.zip
-          echo "7c4e4ae311a6d4c16bee4f4debf040c08fefc8dfb9ecc5121466afbb814ed923  original.zip" | sha256sum --check
-          unzip -p original.zip TensorFoldQwen4-unsigned.ipa > original.ipa
-      - name: Package updated icons for the existing binary
-        run: |
-          set -euo pipefail
-          if ! command -v convert >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends imagemagick
-          fi
-          mkdir icon-sizes
-          for size in 40 58 60 76 80 87 120 152 167 180; do
-            convert app/TensorFoldQwen4/Assets.xcassets/AppIcon.appiconset/TensorFold.png -resize "${size}x${size}" -strip "PNG24:icon-sizes/$size.png"
-          done
-          python3 scripts/preview.py
-          sha256sum TensorFold-Logo-Update-0.7.0-ESign.ipa
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: TensorFold-Logo-Update-0.7.0
-          path: TensorFold-Logo-Update-0.7.0-ESign.ipa
-          if-no-files-found: error
-          retention-days: 7
-
   build:
     runs-on: macos-15-intel
     env:
@@ -90,12 +51,17 @@ jobs:
               let sample = #"{ "results": [{"url":"https://example.org/a","title":"Test","snippet":"Ein <b>Test</b>"},{"url":"https://example.org/b","snippet":"doppelt"},{"url":"file:///bad","snippet":"test"}]}"#
               let rows = try FoldSearch.parse(Data(sample.utf8))
               precondition(rows.count == 1 && rows[0].snippet == "Ein Test")
+              let group = try FoldSearch.parts("Frage || https://example.org")
+              precondition(group.count == 2)
+              precondition((try? FoldSearch.parts("Frage || sk-abcdefghijk")) == nil)
+              precondition((try? FoldSearch.parts("a || b || c || d")) == nil)
               print("SEARCH_TESTS_OK")
            }
           }
           END_TEST
           xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" Search.swift Test.swift -o SearchTests
           ./SearchTests
+          bash pc/test-trust.sh
 
       - name: Fetch TensorFold engine and compile for iPhone
         shell: bash
@@ -115,8 +81,8 @@ jobs:
           app=Payload/TensorFoldQwen4.app
           ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/TensorFoldQwen4.app" "$app"
           plutil -lint "$app/Info.plist"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.7.1"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "10"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.8.0"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "20"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -128,7 +94,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 0.7.1 (10) · SHA-256'
+            echo '### TensorFold 0.8.0 (20) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

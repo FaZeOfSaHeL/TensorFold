@@ -30,27 +30,27 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Capture photos to analyze locally on-device with Qwen4 Metal vision.</string>
+	<string>Fotos für die Bildanalyse aufnehmen.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Select photos from your library to analyze locally on-device with Qwen4 Metal vision.</string>
+	<string>Fotos für die lokale Bildanalyse oder Texterkennung auswählen.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate voice prompts locally on-device using speech recognition.</string>
+	<string>Diktiere Texte in TensorFold.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Transcribe spoken prompts into chat messages locally on-device.</string>
+	<string>Wandle Sprache in Text für den Chat um.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Allow Qwen4 on-device tools to check upcoming calendar events when you ask.</string>
+	<string>Termine nach deiner Bestätigung lesen.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Allow Qwen4 on-device tools to check upcoming calendar events when you ask.</string>
+	<string>Termine nach deiner Bestätigung lesen.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Allow Qwen4 on-device tools to create reminders when you ask.</string>
+	<string>Erinnerungen nach deiner Bestätigung erstellen.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>Allow Qwen4 on-device tools to create reminders when you ask.</string>
+	<string>Erinnerungen nach deiner Bestätigung erstellen.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Download local Qwen4 model packs from your Mac over Wi-Fi or USB.</string>
+	<string>Verbinde dich mit deinem PC oder einem Modellserver im lokalen Netzwerk.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<true/>
+		<false/>
 	</dict>
 	<key>UIFileSharingEnabled</key>
 	<true/>
@@ -69,5 +69,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Entsperre deine Chats mit Face ID.</string>
 </dict>
 </plist>

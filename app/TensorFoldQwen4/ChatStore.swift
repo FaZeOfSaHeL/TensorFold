@@ -71,13 +71,13 @@ extension ChatStore {
 
     static func deriveTitle(from messages: [ChatMessage]) -> String {
         guard let first = messages.first(where: { $0.role == "user" }) else {
-            return "New Chat"
+            return "Neuer Chat"
         }
         let cleaned = first.content
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.isEmpty {
-            return first.image != nil ? "Photo Chat" : (first.attachmentTitle ?? "New Chat")
+            return first.image != nil ? "Fotochat" : (first.attachmentTitle ?? "Neuer Chat")
         }
         if cleaned.count <= 48 { return cleaned }
         return String(cleaned.prefix(48)) + "..."

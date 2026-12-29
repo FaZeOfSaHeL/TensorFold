@@ -45,11 +45,11 @@ struct CameraPicker: UIViewControllerRepresentable {
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             let small: UIImage? = autoreleasepool {
                 if let url = info[.imageURL] as? URL,
-                   let down = ImageRgbConverter.downsample(url: url, maxSide: 640) {
+                   let down = ImageRgbConverter.downsample(url: url, maxSide: 1600) {
                     return down
                 }
                 if let img = info[.originalImage] as? UIImage {
-                    return ImageRgbConverter.downsample(image: img, maxSide: 640)
+                    return ImageRgbConverter.downsample(image: img, maxSide: 1600)
                 }
                 return nil
             }
@@ -76,13 +76,14 @@ enum ImageRgbConverter {
         }
     }
 
-    /// On-device Apple Neural Engine OCR (VNRecognizeTextRequest) to extract text in ~50ms with negligible RAM.
+    /// Keep a larger local preview for reading text. The model still gets a scaled image.
     static func recognizeText(in image: UIImage) async -> String {
         await Task.detached(priority: .userInitiated) {
             guard let cg = image.cgImage else { return "" }
             let req = VNRecognizeTextRequest()
             req.recognitionLevel = .accurate
             req.usesLanguageCorrection = true
+            req.automaticallyDetectsLanguage = true
             let handler = VNImageRequestHandler(cgImage: cg, options: [:])
             do {
                 try handler.perform([req])

@@ -39,7 +39,7 @@ struct ContentView: View {
                 } detail: {
                     switch engine.selectedTab {
                     case 0:
-                        ProbeView()
+                        SettingsHub()
                     case 1:
                         ModelsView()
                     default:
@@ -55,8 +55,8 @@ struct ContentView: View {
                     ModelsView()
                         .tabItem { Label("Modelle", systemImage: "externaldrive") }
                         .tag(1)
-                    ProbeView()
-                        .tabItem { Label("Diagnose", systemImage: "waveform.path.ecg") }
+                    SettingsHub()
+                        .tabItem { Label("Einstellungen", systemImage: "gearshape") }
                         .tag(0)
 
                 }
@@ -188,39 +188,39 @@ struct DuoSidebarView: View {
 
     var body: some View {
         List {
-            Section("Workspace") {
+            Section("TensorFold") {
                 sidebarNavRow(
                     title: "Chat",
                     icon: "bubble.left.and.bubble.right",
-                    badge: engine.isGenerating ? "Live" : (engine.loadedModelName != nil ? "Ready" : nil),
+                    badge: engine.isGenerating ? "Live" : (engine.canChat ? "Bereit" : nil),
                     tag: 2
                 )
                 sidebarNavRow(
-                    title: "Models",
+                    title: "Modelle",
                     icon: "externaldrive",
                     badge: engine.localModels.isEmpty ? nil : "\(engine.localModels.count)",
                     tag: 1
                 )
                 sidebarNavRow(
-                    title: "Probe & Display",
-                    icon: "cpu",
-                    badge: engine.displayMetrics.hasVerticalFold ? "Book" : (engine.displayMetrics.hasHorizontalFold ? "Flex" : nil),
+                    title: "Einstellungen",
+                    icon: "gearshape",
+                    badge: nil,
                     tag: 0
                 )
             }
 
-            Section("Engine Status") {
-                if let loaded = engine.loadedModelName {
+            Section("Aktives Modell") {
+                if engine.canChat {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(engine.isGenerating ? Color.orange : Color.green)
                                 .frame(width: 8, height: 8)
-                            Text(loaded)
+                            Text(engine.chatModelLabel)
                                 .font(.caption.bold())
                                 .lineLimit(2)
                         }
-                        if engine.currentContextCapacity > 0 {
+                        if !engine.isRemoteMode, engine.currentContextCapacity > 0 {
                             VStack(alignment: .leading, spacing: 2) {
                                 ProgressView(value: contextFillFraction)
                                     .tint(contextFillFraction >= 0.85 ? Color.red : (contextFillFraction >= 0.65 ? Color.orange : Color.foldAccent))
@@ -235,15 +235,15 @@ struct DuoSidebarView: View {
                     Button {
                         engine.selectedTab = 1
                     } label: {
-                        Label("Load a Model Pack", systemImage: "square.and.arrow.down")
+                        Label("Modell auswählen", systemImage: "square.and.arrow.down")
                             .font(.subheadline)
                     }
                 }
             }
 
-            Section("Conversations") {
+            Section("Unterhaltungen") {
                 if filteredThreads.isEmpty {
-                    Text(searchText.isEmpty ? "Start chatting and threads will save here." : "No matching chats.")
+                    Text(searchText.isEmpty ? "Deine Chats erscheinen hier." : "Keine passenden Chats.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -262,7 +262,7 @@ struct DuoSidebarView: View {
                                             .foregroundStyle(isActive ? Color.foldAccent : Color.primary)
                                             .lineLimit(1)
                                         if isActive {
-                                            Text("Active")
+                                            Text("Aktiv")
                                                 .font(.caption2.bold())
                                                 .padding(.horizontal, 5)
                                                 .padding(.vertical, 1)
@@ -272,10 +272,10 @@ struct DuoSidebarView: View {
                                         }
                                     }
                                     HStack(spacing: 6) {
-                                        Text("\(thread.messages.count) msgs")
+                                        Text("\(thread.messages.count) Nachrichten")
                                         Text(thread.updatedAt, style: .relative)
                                         if !thread.compactedSummary.isEmpty {
-                                            Text("Compacted")
+                                            Text("Zusammengefasst")
                                                 .foregroundStyle(.purple)
                                         }
                                     }
@@ -288,11 +288,11 @@ struct DuoSidebarView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(engine.isGenerating)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 engine.deleteThread(thread)
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label("In den Papierkorb", systemImage: "trash")
                             }
                         }
                     }
@@ -351,14 +351,14 @@ struct ProbeView: View {
 
     private func sizeClassName(_ sc: UserInterfaceSizeClass?) -> String {
         switch sc {
-        case .regular: return "Regular"
-        case .compact: return "Compact"
-        default: return "Unspecified"
+        case .regular: return "Regulär"
+        case .compact: return "Kompakt"
+        default: return "Unbekannt"
         }
     }
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 FoldBanner(title: "Systemcheck", detail: "GPU, Speicher und Lesetempo testen", symbol: "waveform.path.ecg")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
@@ -371,45 +371,45 @@ struct ProbeView: View {
                         engine.runFullAutoProbe()
                     }
                     .disabled(engine.probeRunning)
-                    Text("Runs on demand so normal app launch opens directly into Chat.")
+                    Text("Der Test läuft nur auf Wunsch. Danach siehst du die Messwerte für dieses Gerät.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Dual Display & Fold Geometry") {
+                Section("Darstellung") {
                     let dm = engine.displayMetrics
-                    LabeledContent("Display Mode", value: dm.postureDescription)
-                    LabeledContent("Active Layout", value: (horizontalSizeClass == .regular || dm.isWideCanvas) ? "2-Pane Dual Display" : "Compact Tabs")
-                    LabeledContent("Window Size", value: "\(Int(dm.width)) x \(Int(dm.height)) pt")
-                    LabeledContent("Size Classes (H / V)", value: "\(sizeClassName(horizontalSizeClass)) / \(sizeClassName(verticalSizeClass))")
+                    LabeledContent("Bildschirmmodus", value: dm.postureDescription)
+                    LabeledContent("Ansicht", value: (horizontalSizeClass == .regular || dm.isWideCanvas) ? "Zwei Spalten" : "Tabs")
+                    LabeledContent("Fenstergröße", value: "\(Int(dm.width)) x \(Int(dm.height)) pt")
+                    LabeledContent("Größenklassen (B / H)", value: "\(sizeClassName(horizontalSizeClass)) / \(sizeClassName(verticalSizeClass))")
                     if dm.divisionRect != .zero {
                         let r = dm.divisionRect
-                        LabeledContent("Fold Division Region", value: "x:\(Int(r.minX)) y:\(Int(r.minY)) (\(Int(r.width))x\(Int(r.height)) pt)")
+                        LabeledContent("Trennbereich", value: "x:\(Int(r.minX)) y:\(Int(r.minY)) (\(Int(r.width))x\(Int(r.height)) pt)")
                     } else {
-                        LabeledContent("Fold Division Region", value: "None (Flat / Single)")
+                        LabeledContent("Trennbereich", value: "Keiner")
                     }
-                    LabeledContent("Active Occlusion Regions", value: "\(dm.occlusionCount)")
+                    LabeledContent("Verdeckte Bereiche", value: "\(dm.occlusionCount)")
                 }
 
                 if let p = engine.probe {
                     Section("Apple Silicon GPU & Metal 4") {
-                        LabeledContent("Device", value: p.deviceName)
-                        LabeledContent("Architecture", value: "\(p.archName) (gen \(p.gpuGeneration))")
-                        LabeledContent("OS Version", value: p.osVersion)
-                        LabeledContent("Metal 4 Queue", value: p.hasMetal4 ? "YES" : "NO")
-                        LabeledContent("Metal 4 NAX Tensor Units", value: p.hasTensorUnits ? "YES" : "NO")
-                        LabeledContent("Qwen4 Shaders Compiled", value: "\(p.shadersPassed)/\(p.shadersTotal) (\(String(format: "%.0f ms", p.shaderCompileMs)))")
+                        LabeledContent("Gerät", value: p.deviceName)
+                        LabeledContent("Architektur", value: "\(p.archName) (gen \(p.gpuGeneration))")
+                        LabeledContent("iOS-Version", value: p.osVersion)
+                        LabeledContent("Metal-4-Warteschlange", value: p.hasMetal4 ? "Ja" : "Nein")
+                        LabeledContent("Metal-4-Tensoreinheiten", value: p.hasTensorUnits ? "Ja" : "Nein")
+                        LabeledContent("Kompilierte Shader", value: "\(p.shadersPassed)/\(p.shadersTotal) (\(String(format: "%.0f ms", p.shaderCompileMs)))")
                     }
 
-                    Section("Memory Ceiling (Live)") {
-                        LabeledContent("Physical RAM", value: String(format: "%.2f GiB", p.physicalMemoryGiB))
-                        LabeledContent("os_proc_available_memory", value: String(format: "%.2f GiB", p.procAvailableMemoryGiB))
-                        LabeledContent("Metal Recommended Working Set", value: String(format: "%.2f GiB", p.recommendedMaxWorkingSetGiB))
-                        LabeledContent("Metal Max Buffer Length", value: String(format: "%.2f GiB", p.maxBufferLengthGiB))
-                        LabeledContent("Process Physical Footprint", value: String(format: "%.3f GiB", p.physFootprintGiB))
+                    Section("Arbeitsspeicher beim Test") {
+                        LabeledContent("Physischer Speicher", value: String(format: "%.2f GiB", p.physicalMemoryGiB))
+                        LabeledContent("Für die App verfügbar", value: String(format: "%.2f GiB", p.procAvailableMemoryGiB))
+                        LabeledContent("Empfehlung für Metal", value: String(format: "%.2f GiB", p.recommendedMaxWorkingSetGiB))
+                        LabeledContent("Max. Metal-Puffer", value: String(format: "%.2f GiB", p.maxBufferLengthGiB))
+                        LabeledContent("App-Verbrauch", value: String(format: "%.3f GiB", p.physFootprintGiB))
                     }
 
-                    Section("Qwen4 Metal 4 Shader Compile Report") {
+                    Section("Bericht der Shader-Kompilierung") {
                         Text(p.shaderReport)
                             .font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled)
@@ -417,19 +417,19 @@ struct ProbeView: View {
                 }
 
                 if let r = engine.memoryRamp {
-                    Section("Safe Metal Allocation Ramp") {
-                        LabeledContent("Peak Allocated (128 MiB steps)", value: "\(r.allocatedMB) MiB (\(String(format: "%.2f GiB", Double(r.allocatedMB) / 1024.0)))")
-                        LabeledContent("Metal Allocated at Peak", value: String(format: "%.2f GiB", r.metalAllocatedAtPeakGiB))
-                        LabeledContent("Footprint at Peak", value: String(format: "%.2f GiB", r.physFootprintAtPeakGiB))
-                        LabeledContent("Available Before -> Peak -> After", value: String(format: "%.2f -> %.2f -> %.2f GiB", r.procAvailableBeforeGiB, r.procAvailableAtPeakGiB, r.procAvailableAfterGiB))
-                        LabeledContent("Stop Reason", value: r.stoppedByHeadroom ? "Headroom Guard" : (r.stoppedByAllocFail ? "Alloc Fail" : "Target Reached"))
+                    Section("Metal-Speichertest") {
+                        LabeledContent("Maximum (128-MiB-Schritte)", value: "\(r.allocatedMB) MiB (\(String(format: "%.2f GiB", Double(r.allocatedMB) / 1024.0)))")
+                        LabeledContent("Spitze bei Metal", value: String(format: "%.2f GiB", r.metalAllocatedAtPeakGiB))
+                        LabeledContent("Spitze der App", value: String(format: "%.2f GiB", r.physFootprintAtPeakGiB))
+                        LabeledContent("Frei davor / bei Last / danach", value: String(format: "%.2f -> %.2f -> %.2f GiB", r.procAvailableBeforeGiB, r.procAvailableAtPeakGiB, r.procAvailableAfterGiB))
+                        LabeledContent("Abschluss", value: r.stoppedByHeadroom ? "Speicherreserve erreicht" : (r.stoppedByAllocFail ? "Zuweisung fehlgeschlagen" : "Ziel erreicht"))
                     }
                 }
 
                 if let n = engine.nvmeBench {
-                    Section("NVMe Uncached pread() Benchmark") {
-                        LabeledContent("4 KB Random (PLE lookup)", value: String(format: "%.1f us (%.0f IOPS)", n.ple4kbAvgUs, n.ple4kbIops))
-                        LabeledContent("768 KB Random (2bpw Expert)", value: String(format: "%.2f ms (%.0f MB/s)", n.expert768kbAvgMs, n.expert768kbMBs))
+                    Section("NVMe-Lesegeschwindigkeit ohne Cache") {
+                        LabeledContent("4 KB zufällig (PLE)", value: String(format: "%.1f us (%.0f IOPS)", n.ple4kbAvgUs, n.ple4kbIops))
+                        LabeledContent("768 KB zufällig (Experten)", value: String(format: "%.2f ms (%.0f MB/s)", n.expert768kbAvgMs, n.expert768kbMBs))
                     }
                 }
             }
@@ -477,6 +477,7 @@ struct ModelsView: View {
     @FocusState private var isFieldFocused: Bool
     @State private var advanced = false
     @State private var lan = false
+    @State private var modelForDeletion: LocalModelInfo?
     private var installed: Bool { engine.localModels.contains { $0.name == selectedHfShortName } }
 
     private var modelStatus: String {
@@ -499,14 +500,14 @@ struct ModelsView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: "/")
             .last
-            .map(String.init) ?? "Model Pack"
+            .map(String.init) ?? "Modellpaket"
     }
 
     var body: some View {
         NavigationStack {
             List {
                 if let err = engine.lastError {
-                    Section("Error") {
+                    Section("Hinweis") {
                         Text(err).foregroundStyle(.red).font(.caption)
                     }
                 }
@@ -540,9 +541,9 @@ struct ModelsView: View {
                         ForEach(engine.localModels) { m in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(m.name.hasPrefix("Qwen4-35B-A3B-") ? "Qwen4 · 35B" : m.name).font(.headline)
-                                    if m.name.hasPrefix("Qwen4-35B-A3B-") { Text(String(m.name.dropFirst("Qwen4-35B-A3B-".count))).font(.caption).foregroundStyle(.secondary) }
-                                    Text(String(format: "%.2f GiB (%d files)%@", Double(m.totalBytes) / (1024*1024*1024), m.fileCount, m.hasVisionShard ? " - Vision" : ""))
+                                    Text(m.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+
+                                    Text(String(format: "%.2f GiB (%d Dateien)%@", Double(m.totalBytes) / (1024*1024*1024), m.fileCount, m.hasVisionShard ? " - Vision" : ""))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -550,13 +551,13 @@ struct ModelsView: View {
                                     Button("Entladen") { engine.unloadModel() }.buttonStyle(.bordered).disabled(engine.isGenerating)
                                 } else {
                                     Button("Laden") { engine.loadModel(m) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                                        .disabled(engine.isLoadingModel)
+                                        .disabled(engine.isLoadingModel || engine.isGenerating)
                                 }
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 if !engine.isLinkedModel(m) {
                                     Button(role: .destructive) {
-                                        engine.deleteLocalModel(m)
+                                        modelForDeletion = m
                                     } label: {
                                         Label("Löschen", systemImage: "trash")
                                     }
@@ -575,43 +576,36 @@ struct ModelsView: View {
                 }
                 Section { DisclosureGroup("Modell konfigurieren", isExpanded: $advanced) {
                     Picker("Kontextlänge", selection: $engine.contextLength) {
-                        Text("2,048").tag(UInt32(2048))
-                        Text("4,096").tag(UInt32(4096))
-                        Text("8,192").tag(UInt32(8192))
-                        Text("16,384").tag(UInt32(16384))
-                        Text("32,768").tag(UInt32(32768))
+                        Text("2.048").tag(UInt32(2048))
+                        Text("4.096").tag(UInt32(4096))
+                        Text("8.192").tag(UInt32(8192))
+                        Text("16.384").tag(UInt32(16384))
+                        Text("32.768").tag(UInt32(32768))
                     }
-                    Picker("Max. Ausgabetokens", selection: $engine.maxNewTokens) {
-                        Text("512").tag(UInt32(512))
-                        Text("1,024").tag(UInt32(1024))
-                        Text("2,048").tag(UInt32(2048))
-                        Text("4,096").tag(UInt32(4096))
-                        Text("8,192").tag(UInt32(8192))
-                        Text("16,384").tag(UInt32(16384))
-                    }
+                    OutputLengthPicker()
                     Picker("GPU-Cache", selection: $engine.expertCacheMB) {
-                        Text("Auto (from Jetsam headroom)").tag(UInt32(0))
+                        Text("Automatisch nach freiem Speicher").tag(UInt32(0))
                         Text("256 MiB (minimal)").tag(UInt32(256))
-                        Text("384 MiB (safe)").tag(UInt32(384))
+                        Text("384 MiB").tag(UInt32(384))
                         Text("512 MiB").tag(UInt32(512))
                         Text("768 MiB").tag(UInt32(768))
-                        Text("1,024 MiB").tag(UInt32(1024))
-                        Text("1,536 MiB").tag(UInt32(1536))
-                        Text("2,048 MiB").tag(UInt32(2048))
-                        Text("3,072 MiB").tag(UInt32(3072))
-                        Text("4,096 MiB").tag(UInt32(4096))
-                        Text("6,144 MiB").tag(UInt32(6144))
-                        Text("8,192 MiB").tag(UInt32(8192))
-                        Text("10,240 MiB").tag(UInt32(10240))
+                        Text("1.024 MiB").tag(UInt32(1024))
+                        Text("1.536 MiB").tag(UInt32(1536))
+                        Text("2.048 MiB").tag(UInt32(2048))
+                        Text("3.072 MiB").tag(UInt32(3072))
+                        Text("4.096 MiB").tag(UInt32(4096))
+                        Text("6.144 MiB").tag(UInt32(6144))
+                        Text("8.192 MiB").tag(UInt32(8192))
+                        Text("10.240 MiB").tag(UInt32(10240))
                     }
                     Picker("Bilddetails", selection: $engine.visionMaxTokens) {
-                        Text("64 tokens (fastest, ~256px)").tag(UInt32(64))
-                        Text("128 tokens (fast, ~384px)").tag(UInt32(128))
-                        Text("192 tokens (balanced, ~448px)").tag(UInt32(192))
-                        Text("256 tokens (high detail, ~512px)").tag(UInt32(256))
+                        Text("64 Tokens · schnell").tag(UInt32(64))
+                        Text("128 Tokens · Standard").tag(UInt32(128))
+                        Text("192 Tokens · ausgewogen").tag(UInt32(192))
+                        Text("256 Tokens · detailreich").tag(UInt32(256))
                     }
                     Toggle("Kontext bei 85 % kürzen", isOn: $engine.autoCompactEnabled)
-                    Toggle("OTF Q8 Decode Backbone", isOn: $engine.useQ8Backbone)
+                    Toggle("Q8-Dekodierung", isOn: $engine.useQ8Backbone)
                     if engine.loadedModelName != nil {
                         Button("Einstellungen übernehmen und neu laden") {
                             engine.reloadCurrentModel()
@@ -624,8 +618,7 @@ struct ModelsView: View {
                 Section { DisclosureGroup("Werkzeuge & Sprache") {
                     Toggle("Lokale Werkzeuge", isOn: $engine.toolsEnabled)
                     Text("Websuche und direkte HTTPS-Links aktivierst du im Chat. Nach einer Websuche bleiben lokale Werkzeuge in diesem Verlauf zum Schutz vor fremden Anweisungen gesperrt.").font(.caption).foregroundStyle(.secondary)
-                    Toggle("Antworten vorlesen", isOn: $voice.autoSpeakEnabled)
-                    Toggle("Nach dem Diktieren senden", isOn: $voice.autoSendAfterDictation)
+                    NavigationLink("Sprache und Diktat") { VoicePreferencesView() }
                 }
                 }
                 Section("Modelle von Hugging Face") {
@@ -666,7 +659,7 @@ struct ModelsView: View {
                         .buttonStyle(.plain)
                         .disabled(engine.isDownloading)
                     }
-                    TextField("owner/repo", text: $engine.hfRepoId, axis: .vertical)
+                    TextField("Anbieter/Modell", text: $engine.hfRepoId, axis: .vertical)
                         .lineLimit(1...2)
                         .font(.system(.caption, design: .monospaced))
                         .focused($isFieldFocused)
@@ -697,7 +690,7 @@ struct ModelsView: View {
                 }
 
                 Section { DisclosureGroup("Über WLAN vom Computer laden", isExpanded: $lan) {
-                    TextField("http://<mac-ip>:8765", text: $engine.downloadURLText)
+                    TextField("http://<Computer-IP>:8765", text: $engine.downloadURLText)
                         .focused($isFieldFocused)
                         .submitLabel(.done)
                         .onSubmit {
@@ -714,7 +707,7 @@ struct ModelsView: View {
                     } label: {
                         HStack {
                             Image(systemName: "antenna.radiowaves.left.and.right")
-                            Text(engine.isFetchingLanPacks ? "Browsing LAN Packs..." : "Browse LAN Packs")
+                            Text(engine.isFetchingLanPacks ? "Suche im Netzwerk …" : "Modelle im Netzwerk suchen")
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -737,12 +730,12 @@ struct ModelsView: View {
                                         Text(pack.name)
                                             .font(.subheadline.bold())
                                             .foregroundStyle(.primary)
-                                        Text(String(format: "%.2f GiB - %@ (%d files)%@", Double(pack.total_bytes) / (1024*1024*1024), pack.format, pack.file_count, pack.has_vision ? " - Vision" : ""))
+                                        Text(String(format: "%.2f GiB - %@ (%d Dateien)%@", Double(pack.total_bytes) / (1024*1024*1024), pack.format, pack.file_count, pack.has_vision ? " - Vision" : ""))
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Text(installed ? "Verify" : "Download")
+                                    Text(installed ? "Prüfen" : "Download")
                                         .font(.caption.bold())
                                         .foregroundStyle(engine.isDownloading ? Color.secondary : Color.foldAccent)
                                 }
@@ -753,7 +746,7 @@ struct ModelsView: View {
                             .disabled(engine.isDownloading)
                         }
                     } else {
-                        Button("Download Default LAN Pack") {
+                        Button("Standardmodell aus dem Netzwerk laden") {
                             isFieldFocused = false
                             dismissKeyboard()
                             engine.downloadPackFromLAN()
@@ -766,7 +759,7 @@ struct ModelsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isFieldFocused {
-                        Button("Done") {
+                        Button("Fertig") {
                             isFieldFocused = false
                             dismissKeyboard()
                         }
@@ -778,11 +771,33 @@ struct ModelsView: View {
                         isFieldFocused = false
                         dismissKeyboard()
                     } label: {
-                        Label("Hide Keyboard", systemImage: "keyboard.chevron.compact.down")
+                        Label("Tastatur ausblenden", systemImage: "keyboard.chevron.compact.down")
                     }
                 }
             }
             .navigationTitle("Modelle").navigationBarTitleDisplayMode(.inline)
+            .confirmationDialog("Modell vom Gerät löschen?", isPresented: Binding(
+                get: { modelForDeletion != nil },
+                set: { if !$0 { modelForDeletion = nil } }
+            ), titleVisibility: .visible, presenting: modelForDeletion) { model in
+                Button("Modell löschen", role: .destructive) { engine.deleteLocalModel(model) }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { model in
+                Text("„\(model.name)“ wird entfernt. Deine Chats bleiben erhalten.")
+            }
+        }
+    }
+}
+
+private struct OutputLengthPicker: View {
+    @EnvironmentObject var engine: EngineManager
+    private var choices: [UInt32] {
+        Set<UInt32>([512, 1024, 2048, 4096, 8192, 16384, engine.maxNewTokens]).sorted()
+    }
+
+    var body: some View {
+        Picker("Max. Antwortlänge", selection: $engine.maxNewTokens) {
+            ForEach(choices, id: \.self) { value in Text("\(value) Tokens").tag(value) }
         }
     }
 }
@@ -793,696 +808,689 @@ private struct ChatScrollMetrics: Equatable {
     let distanceFromBottom: CGFloat
 }
 
+private enum ChatSheet: String, Identifiable {
+    case history, queue, documents, speech
+    var id: String { rawValue }
+}
+
 struct ChatView: View {
     var isDualPane: Bool = false
-
     @EnvironmentObject var engine: EngineManager
     @EnvironmentObject var voice: VoiceManager
-
-    @State private var allowNextNewline = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
     @State private var showCamera = false
-    @State private var showDocumentPicker = false
-    @State private var showChatHistory = false
-    @State private var copiedMessageId: UUID?
+    @State private var processingPhoto = false
     @State private var isPinnedToBottom = true
     @State private var isUserScrolling = false
+    @State private var sheet: ChatSheet?
+    @State private var acceptances = 0
+    @State private var confirmRemote = false
     @FocusState private var isDraftFocused: Bool
+    @AppStorage("tf.showStats") private var showStats = false
 
     private var streamingScrollKey: Int {
         guard let last = engine.messages.last else { return 0 }
         return last.content.count + last.thinking.count + last.toolRecords.count * 1024 + last.statsLine.count
     }
 
-    private var contextFillFraction: Double {
-        guard engine.currentContextCapacity > 0 else { return 0 }
-        return min(1.0, Double(engine.currentContextPos) / Double(engine.currentContextCapacity))
-    }
-
-    private var contextBarColor: Color {
-        if contextFillFraction >= 0.85 { return .red }
-        if contextFillFraction >= 0.65 { return .orange }
-        return .blue
-    }
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !engine.liveHud.isEmpty {
-                    VStack(spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(engine.liveHud)
-                                .font(.system(.caption2, design: .monospaced))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                            if !engine.compactedSummary.isEmpty {
-                                Text("Compacted")
-                                    .font(.system(.caption2, design: .rounded).bold())
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.purple.opacity(0.2))
-                                    .foregroundStyle(.purple)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        if engine.currentContextCapacity > 0 {
-                            ProgressView(value: contextFillFraction)
-                                .tint(contextBarColor)
-                                .scaleEffect(y: 0.6, anchor: .center)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity)
-                    .background(.ultraThinMaterial)
-                }
-
-                if engine.scanningModels && engine.loadedModelName == nil {
-                    ProgressView("Lokale Modelle werden gesucht …").padding()
-                } else if engine.isLoadingModel {
-                    VStack(spacing: 8) {
-                        ProgressView(value: Double(engine.loadProgress))
-                        Text("Lade \(engine.loadDetail) (\(engine.loadStage)) …")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .background(Color.secondary.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding()
-                } else if engine.loadedModelName == nil {
-                    FoldBanner(title: "TensorFold", detail: engine.localModels.isEmpty ? "Verknüpfe dein vorhandenes Modell unter „Modelle“." : "Dein Modell ist gespeichert. Lade es, um zu chatten.", symbol: "square.stack.3d.up.fill")
-                        .padding(.horizontal)
-                    Button("Modelle öffnen") {
-                        isDraftFocused = false
-                        dismissKeyboard()
-                        engine.selectedTab = 1
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.top, 10)
-
-                }
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if engine.messages.isEmpty && engine.loadedModelName != nil && !engine.isLoadingModel {
-                                FoldStart { draft in
-                                    engine.composerDraft = draft
-                                    isDraftFocused = true
-                                }.disabled(!engine.composerDraft.isEmpty || engine.isGenerating)
-                            }
-                            ForEach(engine.messages) { msg in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack(spacing: 12) {
-                                        Label(msg.role == "user" ? "Du" : "Qwen4", systemImage: msg.role == "user" ? "person.fill" : "square.stack.3d.up.fill")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(msg.role == "user" ? Color.secondary : Color.foldAccent)
-
-                                        Spacer()
-                                        if msg.role == "assistant", !msg.content.isEmpty {
-                                            Button {
-                                                UIPasteboard.general.string = msg.content
-                                                copiedMessageId = msg.id
-                                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                                    if copiedMessageId == msg.id { copiedMessageId = nil }
-                                                }
-                                            } label: {
-                                                Image(systemName: copiedMessageId == msg.id ? "checkmark" : "doc.on.doc")
-                                                    .font(.caption)
-                                                    .foregroundStyle(copiedMessageId == msg.id ? .green : .secondary)
-                                            }
-                                            .buttonStyle(.plain)
-                                            .accessibilityLabel("Copy message")
-
-                                            if msg.id == engine.messages.last?.id && !engine.isGenerating {
-                                                Button {
-                                                    voice.stopSpeaking()
-                                                    engine.regenerateLastMessage(voice: voice)
-                                                } label: {
-                                                    Image(systemName: "arrow.clockwise")
-                                                        .font(.caption)
-                                                        .foregroundStyle(.secondary)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .accessibilityLabel("Regenerate reply")
-                                            }
-
-                                            Button {
-                                                if voice.isSpeaking {
-                                                    voice.stopSpeaking()
-                                                } else {
-                                                    voice.speakFullMessage(msg.content)
-                                                }
-                                            } label: {
-                                                Image(systemName: voice.isSpeaking ? "stop.circle" : "speaker.wave.2")
-                                                    .font(.caption)
-                                            }
-                                            .buttonStyle(.plain)
-                                            .foregroundStyle(.secondary)
-                                        }
-                                    }
-
-                                    if let att = msg.attachmentTitle, !att.isEmpty {
-                                        ChatAttachmentLabel(title: att, document: msg.document)
-                                    }
-
-                                    if let img = msg.image {
-                                        Image(uiImage: img)
-                                            .resizable()
-                                            .scaledToFit()
-                                            .frame(maxHeight: 200)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    }
-
-                                    if !msg.thinking.isEmpty {
-                                        DisclosureGroup("Thinking (\(msg.thinking.count) chars)") {
-                                            Text(msg.thinking)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                        }
-                                    }
-
-                                    if msg.toolRecords.contains(where: { $0.name == "web_search" }) {
-                                        SourceCards(records: msg.toolRecords)
-                                    }
-                                    if !msg.toolRecords.isEmpty {
-                                        ForEach(msg.toolRecords.filter { $0.name != "web_search" }) { rec in
-                                            DisclosureGroup {
-                                                VStack(alignment: .leading, spacing: 4) {
-                                                    Text("Args: \(rec.argumentsSummary)")
-                                                        .font(.system(.caption2, design: .monospaced))
-                                                        .foregroundStyle(.secondary)
-                                                    Text(rec.output)
-                                                        .font(.system(.caption2, design: .monospaced))
-                                                        .foregroundStyle(rec.isError ? .red : .primary)
-                                                        .textSelection(.enabled)
-                                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                                }
-                                                .padding(.top, 2)
-                                            } label: {
-                                                Label(
-                                                    String(format: "%@ (%.0f ms)", rec.name, rec.durationMs),
-                                                    systemImage: rec.isError ? "exclamationmark.triangle" : "wrench.and.screwdriver"
-                                                )
-                                                .font(.caption.bold())
-                                                .foregroundStyle(rec.isError ? .red : .orange)
-                                            }
-                                            .padding(6)
-                                            .background(Color.orange.opacity(0.08))
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        }
-                                    }
-
-                                    if msg.content.isEmpty && engine.isGenerating {
-                                        Text("...")
-                                            .foregroundStyle(.secondary)
-                                    } else if msg.role == "assistant" {
-                                        MarkdownMessageView(text: stripIncompleteToolCall(msg.content))
-                                    } else {
-                                        Text(msg.content)
-                                            .textSelection(.enabled)
-                                    }
-
-                                    if !msg.statsLine.isEmpty {
-                                        Text(msg.statsLine)
-                                            .font(.system(.caption2, design: .monospaced))
-                                            .foregroundStyle(.secondary)
-                                    }
-
-                                    if msg.role == "assistant" && msg.hitMaxOutput && msg.id == engine.messages.last?.id && !engine.isGenerating {
-                                        Button {
-                                            engine.continueLastMessage(voice: voice)
-                                        } label: {
-                                            Label("Continue Writing", systemImage: "arrow.right.circle.fill")
-                                                .font(.caption.bold())
-                                        }
-                                        .buttonStyle(.borderedProminent)
-                                        .controlSize(.small)
-                                        .padding(.top, 2)
-                                    }
-                                }
-                                .padding(msg.role == "user" ? 15 : 4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(msg.role == "user" ? Color.foldAccent.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
-                                .padding(.leading, msg.role == "user" ? 22 : 0)
-                                .padding(.vertical, 4)
-
-                                .id(msg.id)
-                            }
-                            Color.clear
-                                .frame(height: 1)
-                                .id("chat-bottom")
-                        }
-                        .padding()
-                        .frame(maxWidth: isDualPane ? 860 : .infinity, minHeight: 200, alignment: .topLeading)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            isDraftFocused = false
-                            dismissKeyboard()
-                        }
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onScrollPhaseChange { _, newPhase in
-                        isUserScrolling = (newPhase == .interacting || newPhase == .decelerating)
-                    }
-                    .onScrollGeometryChange(for: ChatScrollMetrics.self) { geo in
-                        let distance = max(0, geo.contentSize.height - geo.visibleRect.maxY)
-                        return ChatScrollMetrics(
-                            contentHeight: geo.contentSize.height.rounded(),
-                            visibleHeight: geo.visibleRect.height.rounded(),
-                            distanceFromBottom: distance.rounded()
-                        )
-                    } action: { oldValue, newValue in
-                        if isUserScrolling {
-                            if newValue.distanceFromBottom > 32 {
-                                isPinnedToBottom = false
-                            } else if newValue.distanceFromBottom <= 24 {
-                                isPinnedToBottom = true
-                            }
-                            return
-                        }
-                        if isPinnedToBottom && (newValue.contentHeight > oldValue.contentHeight || newValue.visibleHeight < oldValue.visibleHeight) {
-                            proxy.scrollTo("chat-bottom", anchor: .bottom)
-                        }
-                    }
-                    .onChange(of: engine.messages.count) { _, _ in
-                        isPinnedToBottom = true
-                        proxy.scrollTo("chat-bottom", anchor: .bottom)
-                    }
-                    .onChange(of: streamingScrollKey) { _, _ in
-                        if isPinnedToBottom && !isUserScrolling {
-                            proxy.scrollTo("chat-bottom", anchor: .bottom)
-                        }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if !isPinnedToBottom && !engine.messages.isEmpty {
-                            Button {
-                                isPinnedToBottom = true
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo("chat-bottom", anchor: .bottom)
-                                }
-                            } label: {
-                                Image(systemName: "arrow.down.circle.fill")
-                                    .font(.title2)
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, .blue)
-                                    .shadow(radius: 3)
-                            }
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 10)
-                            .accessibilityLabel("Scroll to bottom")
-                        }
-                    }
-                }
-
-                if engine.displayMetrics.hasHorizontalFold && !isDraftFocused {
-                    HStack(spacing: 6) {
-                        Capsule()
-                            .fill(Color.secondary.opacity(0.35))
-                            .frame(width: 44, height: 4)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(18, engine.displayMetrics.divisionRect.height))
-                    .background(Color.secondary.opacity(0.06))
-                }
-
-                if !engine.statusBanner.isEmpty {
-                    HStack(spacing: 6) {
-                        ProgressView().scaleEffect(0.75)
-                        Text(engine.statusBanner).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                if let err = engine.lastError ?? voice.voiceError {
-                    Text(err).font(.caption).foregroundStyle(.red).padding(.horizontal)
-                }
-
-                if let preview = engine.composerImage {
-                    HStack(spacing: 8) {
-                        Image(uiImage: preview)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 48, height: 48)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 4) {
-                                Text("Photo (\(Int(preview.size.width))x\(Int(preview.size.height)))")
-                                    .font(.caption.bold())
-                                if !engine.modelHasVision {
-                                    Text("No vision shard")
-                                        .font(.caption2)
-                                        .foregroundStyle(.red)
-                                }
-                            }
-                            HStack(spacing: 4) {
-                                ForEach([UInt32(64), 128, 192, 256], id: \.self) { tok in
-                                    Button("\(tok)t") {
-                                        engine.visionMaxTokens = tok
-                                    }
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(engine.visionMaxTokens == tok ? Color.foldAccent : Color.secondary.opacity(0.2))
-                                    .foregroundStyle(engine.visionMaxTokens == tok ? Color.white : Color.primary)
-                                    .clipShape(Capsule())
-                                }
-                                Button("OCR") {
-                                    Task {
-                                        let ocr = await ImageRgbConverter.recognizeText(in: preview)
-                                        await MainActor.run {
-                                            if ocr.isEmpty {
-                                                engine.lastError = "No text detected in photo."
-                                            } else {
-                                                let prefix = engine.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "\(engine.composerDraft)\n\n"
-                                                engine.composerDraft = "\(prefix)[OCR text from photo]:\n\(ocr)"
-                                            }
-                                        }
-                                    }
-                                }
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.2))
-                                .foregroundStyle(.orange)
-                                .clipShape(Capsule())
-                            }
-                        }
-                        Spacer()
-                        Button {
-                            engine.composerImage = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial)
-                }
-
-                if let doc = engine.composerDocument {
-                    DocumentPreview(document: doc)
-                }
-
-                if engine.loadedModelName != nil { SearchControls() }
-                composerBar
+                status
+                transcript
+                composer
             }
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle(engine.loadedModelName == nil ? "TensorFold" : "Qwen4 · 35B")
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: isDualPane) { _, wide in
-                if wide {
-                    showChatHistory = false
+            .navigationTitle("TensorFold").navigationBarTitleDisplayMode(.inline)
+            .toolbar { controls }
+            .sheet(item: $sheet) { selected in
+                switch selected {
+                case .history: ThreadLibraryView()
+                case .queue: NavigationStack { TaskQueueView() }
+                case .documents: NavigationStack { DocumentImporterView().toolbar { closeSheet } }
+                case .speech: NavigationStack { VoicePreferencesView().toolbar { closeSheet } }
                 }
             }
-            .toolbar {
-                if !isDualPane {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showChatHistory = true
-                        } label: {
-                            Image(systemName: "line.3.horizontal")
-                        }
-                        .disabled(engine.isGenerating)
-                        .accessibilityLabel("Chatverlauf")
-                    }
-                }
-
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button {
-                        isDraftFocused = false
-                        dismissKeyboard()
-                    } label: {
-                        Label("Hide Keyboard", systemImage: "keyboard.chevron.compact.down")
-                    }
-                }
-
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isDraftFocused {
-                        Button {
-                            isDraftFocused = false
-                            dismissKeyboard()
-                        } label: {
-                            Image(systemName: "keyboard.chevron.compact.down")
-                        }
-                        .accessibilityLabel("Hide Keyboard")
-                    }
-
-                    Button {
-                        voice.stopSpeaking()
-                        engine.startNewChat(saveCurrent: true)
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .disabled(engine.isGenerating || engine.messages.isEmpty)
-                    .accessibilityLabel("Neuer Chat")
-
-                    Menu {
-                        Picker("Max. Ausgabetokens", selection: $engine.maxNewTokens) {
-                            Text("512 tokens").tag(UInt32(512))
-                            Text("1,024 tokens").tag(UInt32(1024))
-                            Text("2,048 tokens").tag(UInt32(2048))
-                            Text("4,096 tokens").tag(UInt32(4096))
-                            Text("8,192 tokens").tag(UInt32(8192))
-                            Text("16,384 tokens").tag(UInt32(16384))
-                        }
-                        Divider()
-                        Toggle("Denkmodus", isOn: $engine.enableThinking)
-                        Toggle("On-Device Tools", isOn: $engine.toolsEnabled)
-                        Toggle("Auto-Compact at 85%", isOn: $engine.autoCompactEnabled)
-                        Divider()
-                        Button {
-                            engine.compactHistoryNow()
-                        } label: {
-                            Label("Verlauf zusammenfassen", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .disabled(engine.isGenerating || engine.loadedModelName == nil || engine.messages.count < 4)
-
-                        if !engine.messages.isEmpty {
-                            ShareLink(item: engine.currentThreadMarkdown()) {
-                                Label("Als Markdown exportieren", systemImage: "square.and.arrow.up")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                    }
-                    .accessibilityLabel("Generation Settings")
-
-                    Button {
-                        if voice.isSpeaking {
-                            voice.stopSpeaking()
-                        } else {
-                            voice.autoSpeakEnabled.toggle()
-                        }
-                    } label: {
-                        Image(systemName: voice.isSpeaking ? "speaker.wave.3.fill" : (voice.autoSpeakEnabled ? "speaker.wave.2.fill" : "speaker.slash"))
-                            .foregroundStyle(voice.autoSpeakEnabled || voice.isSpeaking ? .blue : .secondary)
-                    }
-                    .accessibilityLabel("Toggle Voice Output")
-                }
-            }
-            .sheet(isPresented: $showChatHistory) {
-                ChatHistorySheet(isPresented: $showChatHistory)
-                    .environmentObject(engine)
-                    .environmentObject(voice)
-            }
-            .fileImporter(
-                isPresented: $showDocumentPicker,
-                allowedContentTypes: [.pdf, .plainText, .utf8PlainText, .sourceCode, .json, .commaSeparatedText],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    Task {
-                        let extracted = await Task.detached(priority: .userInitiated) {
-                            DocumentExtractor.extract(from: url)
-                        }.value
-                        await MainActor.run {
-                            if let doc = extracted {
-                                engine.composerDocument = doc
-                            } else {
-                                engine.lastError = "Could not extract text from \(url.lastPathComponent)."
-                            }
-                        }
-                    }
-                case .failure(let err):
-                    engine.lastError = "File pick failed: \(err.localizedDescription)"
-                }
-            }
-            .fullScreenCover(isPresented: $showCamera, onDismiss: {
-                if engine.composerImage == nil {
-                    engine.resumeExpertCacheAfterUI()
-                }
-            }) {
-                CameraPicker { img in
-                    engine.logBreadcrumb("camera_captured \(Int(img.size.width))x\(Int(img.size.height))")
-                    engine.composerImage = img
-                }
+            .fullScreenCover(isPresented: $showCamera, onDismiss: resumeIfNeeded) {
+                CameraPicker { engine.composerImage = $0 }
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: showPhotoPicker) { _, presented in
-                if !presented && selectedPhotoItem == nil && engine.composerImage == nil {
-                    engine.resumeExpertCacheAfterUI()
-                }
+                if !presented && selectedPhotoItem == nil { resumeIfNeeded() }
             }
-            .onChange(of: selectedPhotoItem) { _, newItem in
-                guard let newItem = newItem else { return }
-                Task {
-                    let downsampled: UIImage? = await Task.detached(priority: .userInitiated) {
-                        if let file = try? await newItem.loadTransferable(type: TransferableImageFile.self) {
-                            defer { try? FileManager.default.removeItem(at: file.url) }
-                            if let img = ImageRgbConverter.downsample(url: file.url, maxSide: 640) {
-                                return img
-                            }
-                        }
-                        guard let data = try? await newItem.loadTransferable(type: Data.self) else { return nil }
-                        return ImageRgbConverter.downsample(data: data, maxSide: 640)
-                    }.value
-                    await MainActor.run {
-                        if let img = downsampled {
-                            engine.logBreadcrumb("photo_picked \(Int(img.size.width))x\(Int(img.size.height))")
-                            engine.composerImage = img
-                        } else {
-                            engine.lastError = "Could not load selected photo."
-                            engine.resumeExpertCacheAfterUI()
-                        }
-                        selectedPhotoItem = nil
-                    }
-                }
+            .onChange(of: selectedPhotoItem) { _, value in
+                if let value { importPhoto(value) }
+            }
+            .onChange(of: engine.activeThreadId) { _, _ in voice.stopListening() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { voice.stopListening() }
+            }
+            .onDisappear { voice.stopListening() }
+            .sensoryFeedback(.impact(weight: .light), trigger: acceptances)
+            .alert("Dokument an den PC senden?", isPresented: $confirmRemote) {
+                Button("Abbrechen", role: .cancel) {}
+                Button("An PC senden") { submit(confirmed: true) }
+            } message: {
+                Text("Deine Nachricht und der aus „\(engine.composerDocument?.filename ?? "Dokument")“ gelesene Text werden an den eingerichteten PC übertragen.")
             }
         }
     }
 
-    private var canSendCurrentDraft: Bool {
-        engine.loadedModelName != nil && !engine.isGenerating &&
-            (!engine.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || engine.composerImage != nil || engine.composerDocument != nil)
+    private var closeSheet: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("Schließen") { sheet = nil }
+        }
     }
 
-    private var composerBar: some View {
-        HStack(spacing: 9) {
-            Menu {
-                Button {
-                    Task {
-                        await engine.suspendExpertCacheForUI()
-                        showCamera = true
-                    }
-                } label: {
-                    Label("Foto aufnehmen", systemImage: "camera")
-                }
-                Button {
-                    Task {
-                        await engine.suspendExpertCacheForUI()
-                        showPhotoPicker = true
-                    }
-                } label: {
-                    Label("Foto auswählen", systemImage: "photo.on.rectangle")
-                }
-                Divider()
-                Button {
-                    showDocumentPicker = true
-                } label: {
-                    Label("PDF oder Text anhängen", systemImage: "doc.badge.plus")
-                }
-            } label: {
-                Image(systemName: (engine.composerImage != nil || engine.composerDocument != nil) ? "paperclip.circle.fill" : "plus.circle")
-                    .font(.title3)
-                    .foregroundStyle(Color.foldAccent)
-            }
-
-            .disabled(engine.loadedModelName == nil || engine.isGenerating)
-
+    @ToolbarContentBuilder private var controls: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { sheet = .history } label: {
+                Label("Chats und Projekte", systemImage: "books.vertical")
+            }.disabled(engine.isGenerating || processingPhoto)
+        }
+        ToolbarItem(placement: .principal) {
             Button {
-                voice.toggleListening(
-                    onTranscript: { partial in
-                        engine.composerDraft = partial
-                    },
-                    onFinal: { finalText in
-                        engine.composerDraft = finalText
-                        if voice.autoSendAfterDictation && engine.loadedModelName != nil && !engine.isGenerating {
-                            sendCurrentDraft()
-                        }
-                    }
-                )
+                isDraftFocused = false
+                engine.selectedTab = engine.isRemoteMode ? 0 : 1
             } label: {
-                Image(systemName: voice.isListening ? "mic.circle.fill" : "mic")
-                    .font(.title3)
-                    .foregroundStyle(voice.isListening ? Color.red : Color.foldAccent)
+                VStack(spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(engine.activeProject ?? "TensorFold").font(.headline)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    Text(engine.canChat ? engine.chatModelLabel : (engine.isRemoteMode ? "PC einrichten" : engine.isLoadingModel ? "Modell wird geladen" : "Modell auswählen"))
+                        .font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
+                }.lineLimit(1).frame(maxWidth: 200)
+            }.buttonStyle(.plain)
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                voice.stopListening()
+                voice.stopSpeaking()
+                engine.startNewChat(saveCurrent: true)
+            } label: {
+                Label("Neuer Chat", systemImage: "square.and.pencil")
+            }.disabled(engine.isGenerating || processingPhoto)
+            moreMenu
+        }
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button { isDraftFocused = false; dismissKeyboard() } label: {
+                Label("Tastatur ausblenden", systemImage: "keyboard.chevron.compact.down")
             }
-            .disabled(engine.isGenerating)
+        }
+    }
 
-            Button { engine.enableThinking.toggle() } label: {
-                Image(systemName: "brain.head.profile").font(.title3)
-                    .foregroundStyle(engine.enableThinking ? Color.foldAccent : Color.secondary)
-                    .padding(6).background(Color.foldAccent.opacity(engine.enableThinking ? 0.14 : 0), in: Circle())
-            }.accessibilityLabel("Denkmodus").accessibilityValue(engine.enableThinking ? "An" : "Aus")
+    private var moreMenu: some View {
+        Menu {
+            Button { sheet = .queue } label: {
+                Label("Aufgaben (\(engine.pendingCount))", systemImage: "list.bullet.rectangle")
+            }
+            Button { sheet = .speech } label: { Label("Sprache und Diktat", systemImage: "waveform") }
+            Toggle("Antworten vorlesen", isOn: $voice.autoSpeakEnabled)
+            if !engine.isRemoteMode {
+                Divider()
+                OutputLengthPicker()
+                Toggle("Lokale Werkzeuge", isOn: $engine.toolsEnabled)
+                Toggle("Leistungsdaten anzeigen", isOn: $showStats)
+                Toggle("Kontext automatisch kürzen", isOn: $engine.autoCompactEnabled)
+                Button { engine.compactHistoryNow() } label: {
+                    Label("Verlauf zusammenfassen", systemImage: "arrow.triangle.2.circlepath")
+                }.disabled(engine.isGenerating || !engine.canChat || engine.messages.count < 4)
+            }
+            if !engine.messages.isEmpty && !engine.isGenerating {
+                Divider()
+                ShareLink(item: engine.currentThreadMarkdown()) {
+                    Label("Als Markdown exportieren", systemImage: "square.and.arrow.up")
+                }
+            }
+        } label: { Label("Chatoptionen", systemImage: "ellipsis.circle") }
+    }
 
-            TextField(
-                voice.isListening ? "Ich höre zu …" : (engine.loadedModelName == nil ? "Modell laden …" : "Nachricht …"),
-                text: $engine.composerDraft,
-                axis: .vertical
-            )
-            .focused($isDraftFocused)
-            .textFieldStyle(.plain)
-            .lineLimit(1...4)
-            .submitLabel(.send)
-            .onSubmit {
-                if canSendCurrentDraft { sendCurrentDraft() }
+    @ViewBuilder private var status: some View {
+        if engine.isRemoteMode && !engine.canChat {
+            Button("PC-Verbindung einrichten") { engine.selectedTab = 0 }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).padding(.vertical, 8)
+        } else if !engine.isRemoteMode {
+            if engine.scanningModels && engine.loadedModelName == nil {
+                ProgressView("Modelle werden gesucht …").font(.subheadline).padding(10)
+            } else if engine.isLoadingModel {
+                ProgressView(value: Double(engine.loadProgress)) {
+                    Text("Lade Modell · \(engine.loadDetail)").lineLimit(1)
+                }.font(.caption).padding(.horizontal)
+            } else if !engine.canChat {
+                Button { engine.selectedTab = 1 } label: {
+                    Label(engine.localModels.isEmpty ? "Modell verknüpfen oder laden" : "Modell aktivieren",
+                          systemImage: "square.stack.3d.up")
+                        .font(.subheadline.weight(.semibold))
+                }.buttonStyle(.bordered).buttonBorderShape(.capsule).padding(.vertical, 8)
             }
-            .onKeyPress(keys: [.return]) { press in
-                if press.modifiers.contains(.shift) {
-                    allowNextNewline = true
-                    return .ignored
-                }
-                if canSendCurrentDraft {
-                    sendCurrentDraft()
-                }
-                return .handled
+            if showStats && !engine.liveHud.isEmpty {
+                VStack(spacing: 3) {
+                    Text(engine.liveHud).font(.system(.caption2, design: .monospaced))
+                    if engine.currentContextCapacity > 0 {
+                        let amount = min(1.0, Double(engine.currentContextPos) / Double(engine.currentContextCapacity))
+                        ProgressView(value: amount).tint(amount >= 0.85 ? Color.orange : Color.foldAccent)
+                    }
+                }.padding(.horizontal)
             }
-            .onChange(of: engine.composerDraft) { oldValue, newValue in
-                if allowNextNewline {
-                    allowNextNewline = false
+        }
+    }
+
+    private var transcript: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if engine.messages.isEmpty {
+                        FoldStart { draft in
+                            engine.composerDraft += (engine.composerDraft.isEmpty ? "" : "\n") + draft
+                            isDraftFocused = true
+                        }.disabled(voice.isListening || voice.isStarting)
+                    }
+                    ForEach(engine.messages) { msg in ChatMessageRow(msg: msg).id(msg.id) }
+                    Color.clear.frame(height: 1).id("chat-bottom")
+                }
+                .padding()
+                .frame(maxWidth: isDualPane ? 800 : .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollPhaseChange { _, newPhase in
+                isUserScrolling = (newPhase == .interacting || newPhase == .decelerating)
+            }
+            .onScrollGeometryChange(for: ChatScrollMetrics.self) { geo in
+                let distance = max(0, geo.contentSize.height - geo.visibleRect.maxY)
+                return ChatScrollMetrics(
+                    contentHeight: geo.contentSize.height.rounded(),
+                    visibleHeight: geo.visibleRect.height.rounded(),
+                    distanceFromBottom: distance.rounded()
+                )
+            } action: { oldValue, newValue in
+                if isUserScrolling {
+                    if newValue.distanceFromBottom > 32 {
+                        isPinnedToBottom = false
+                    } else if newValue.distanceFromBottom <= 24 {
+                        isPinnedToBottom = true
+                    }
                     return
                 }
-                // On-screen iOS/iPadOS keyboards insert "\n" with axis: .vertical; treat a single Return press as Send (keep multi-line pastes).
-                if newValue.count == oldValue.count + 1, newValue.hasSuffix("\n") {
-                    engine.composerDraft = String(newValue.dropLast())
-                    if canSendCurrentDraft {
-                        sendCurrentDraft()
-                    }
+                if !engine.messages.isEmpty && isPinnedToBottom && (newValue.contentHeight > oldValue.contentHeight || newValue.visibleHeight < oldValue.visibleHeight) {
+                    proxy.scrollTo("chat-bottom", anchor: .bottom)
                 }
             }
-
-            if engine.isGenerating {
-                Button {
-                    engine.cancelGeneration()
-                    voice.stopSpeaking()
-                } label: {
-                    Image(systemName: "stop.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(.red)
+            .onChange(of: engine.messages.count) { _, _ in
+                isPinnedToBottom = true
+                proxy.scrollTo("chat-bottom", anchor: .bottom)
+            }
+            .onChange(of: engine.activeThreadId) { _, _ in
+                isPinnedToBottom = true
+                proxy.scrollTo("chat-bottom", anchor: .bottom)
+            }
+            .onChange(of: streamingScrollKey) { _, _ in
+                if isPinnedToBottom && !isUserScrolling {
+                    proxy.scrollTo("chat-bottom", anchor: .bottom)
                 }
-            } else {
-                Button {
-                    sendCurrentDraft()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.title2)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isPinnedToBottom && !engine.messages.isEmpty {
+                    Button {
+                        isPinnedToBottom = true
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("chat-bottom", anchor: .bottom)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.title2)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.foldAccent)
+                            .shadow(radius: 3)
+                    }
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 10)
+                    .accessibilityLabel("Zum Ende springen")
                 }
-                .disabled(!canSendCurrentDraft)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .modifier(FoldGlass())
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
 
+    }
+
+    private var hasMedia: Bool { engine.composerDocument != nil || engine.composerImage != nil }
+    private var hasText: Bool { !engine.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSubmit: Bool {
+        guard !processingPhoto, !voice.isStarting, !voice.isListening else { return false }
+        if engine.isGenerating { return hasText && !hasMedia }
+        if engine.composerImage != nil && (engine.isRemoteMode || !engine.modelHasVision) { return false }
+        return engine.canChat && (hasText || hasMedia)
+    }
+
+    private var composer: some View {
+        VStack(spacing: 6) {
+            activity
+            if let img = engine.composerImage { photoPreview(img) }
+            if let doc = engine.composerDocument { DocumentPreview(document: doc) }
+            VStack(alignment: .leading, spacing: 5) {
+                TextField(engine.isGenerating ? "Weitere Aufgabe …" : "Nachricht schreiben …",
+                          text: $engine.composerDraft, axis: .vertical)
+                    .focused($isDraftFocused)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...5)
+                    .padding(.horizontal, 10).padding(.top, 6)
+                    .disabled(voice.isListening || voice.isStarting)
+                    .onKeyPress(keys: [.return]) { key in
+                        if key.modifiers.contains(.command) && canSubmit {
+                            submit()
+                            return .handled
+                        }
+                        return .ignored
+                    }
+                HStack(spacing: 4) {
+                    attachmentMenu
+                    SearchControls()
+                    if engine.isRemoteMode { Label("PC", systemImage: "desktopcomputer").font(.caption.weight(.medium)) }
+                    if !engine.isRemoteMode && !engine.isGenerating {
+                        Button { engine.enableThinking.toggle() } label: {
+                            Image(systemName: "brain.head.profile").frame(width: 38, height: 40)
+                                .foregroundStyle(engine.enableThinking ? Color.foldAccent : Color.secondary)
+                                .background(Color.foldAccent.opacity(engine.enableThinking ? 0.12 : 0), in: Circle())
+                        }
+                        .accessibilityLabel("Denkmodus").accessibilityValue(engine.enableThinking ? "An" : "Aus")
+                    }
+                    Spacer(minLength: 0)
+                    if engine.isGenerating {
+                        Button {
+                            engine.cancelGeneration()
+                            voice.stopSpeaking()
+                        } label: {
+                            Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(.red)
+                                .frame(width: 38, height: 40)
+                        }.accessibilityLabel("Aktuelle Antwort stoppen")
+                    } else {
+                        mic
+                    }
+                    Button { submit() } label: {
+                        Image(systemName: engine.isGenerating ? "text.badge.plus" : "arrow.up")
+                            .font(.body.bold()).foregroundStyle(Color(uiColor: .systemBackground))
+                            .frame(width: 40, height: 40)
+                            .background(canSubmit ? Color.foldAccent : Color.secondary.opacity(0.35), in: Circle())
+                    }
+                    .disabled(!canSubmit)
+                    .accessibilityLabel(engine.isGenerating ? "Zur Warteschlange hinzufügen" : "Nachricht senden")
+                }.font(.title3).buttonStyle(.plain)
+            }
+            .padding(10)
+            .modifier(FoldGlass())
+            .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.secondary.opacity(0.14)))
+            .padding(.horizontal, 12).padding(.bottom, 6)
+        }.frame(maxWidth: 820)
+    }
+
+    @ViewBuilder private var activity: some View {
+        if let message = voice.voiceError ?? engine.lastError {
+            HStack {
+                Text(message).font(.caption).foregroundStyle(.red).lineLimit(4)
+                Spacer()
+                Button {
+                    if voice.voiceError != nil { voice.voiceError = nil } else { engine.lastError = nil }
+                } label: { Image(systemName: "xmark.circle") }.accessibilityLabel("Hinweis schließen")
+            }.padding(.horizontal)
+        }
+        if processingPhoto || !engine.statusBanner.isEmpty {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(processingPhoto ? "Foto wird verarbeitet …" : engine.statusBanner).lineLimit(2)
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+        }
+        if engine.isGenerating || engine.pendingCount > 0 || voice.isSpeaking {
+            HStack {
+                if engine.isGenerating || engine.pendingCount > 0 {
+                    Button { sheet = .queue } label: {
+                        Label("\(engine.pendingCount) wartend", systemImage: "list.bullet.rectangle")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                Spacer(minLength: 6)
+                if voice.isSpeaking {
+                    Button { voice.stopSpeaking() } label: {
+                        Label("Vorlesen stoppen", systemImage: "stop.fill").font(.caption)
+                    }
+                } else if engine.isGenerating {
+                    Text(hasMedia ? "Anhang nach der Antwort senden" : "Text als nächste Aufgabe einreihen")
+                        .foregroundStyle(.secondary).font(.caption)
+                }
+            }.padding(.horizontal)
+        }
+    }
+
+    private var attachmentMenu: some View {
+        Menu {
+            Button {
+                Task {
+                    await engine.suspendExpertCacheForUI()
+                    showCamera = true
+                }
+            } label: { Label("Foto aufnehmen", systemImage: "camera") }
+                .disabled(engine.composerImage != nil || !UIImagePickerController.isSourceTypeAvailable(.camera))
+            Button {
+                Task {
+                    await engine.suspendExpertCacheForUI()
+                    showPhotoPicker = true
+                }
+            } label: { Label("Foto auswählen", systemImage: "photo.on.rectangle") }
+                .disabled(engine.composerImage != nil)
+            PasteButton(supportedContentTypes: [.image]) { providers in
+                guard let provider = providers.first, engine.composerImage == nil else { return }
+                let id = engine.activeThreadId
+                processingPhoto = true
+                provider.loadObject(ofClass: UIImage.self) { item, _ in
+                    Task { @MainActor in
+                        defer { processingPhoto = false }
+                        guard engine.activeThreadId == id, engine.composerImage == nil else { return }
+                        guard let image = item as? UIImage else {
+                            engine.lastError = "Das Bild konnte nicht eingefügt werden."
+                            return
+                        }
+                        engine.composerImage = ImageRgbConverter.downsample(image: image, maxSide: 1600)
+                    }
+                }
+            }.disabled(engine.composerImage != nil)
+            Button { sheet = .documents } label: {
+                Label("Dokumente und Scans", systemImage: "doc.badge.plus")
+            }.disabled(engine.composerDocument != nil)
+        } label: {
+            Image(systemName: hasMedia ? "paperclip.circle.fill" : "plus.circle")
+                .frame(width: 38, height: 40).foregroundStyle(Color.foldAccent)
+        }.accessibilityLabel("Dateien und Fotos anhängen").disabled(processingPhoto || voice.isListening || voice.isStarting)
+    }
+
+    private var mic: some View {
+        Button {
+            let prefix = engine.composerDraft
+            let id = engine.activeThreadId
+            let eligible = !hasText && !hasMedia && engine.searchMode == .offline && !engine.isRemoteMode
+            let start = prefix.isEmpty || prefix.last?.isWhitespace == true ? prefix : prefix + " "
+            voice.toggleListening(onTranscript: { text in
+                guard engine.activeThreadId == id else { return }
+                engine.composerDraft = start + text
+            }, onFinal: { text in
+                guard engine.activeThreadId == id else { return }
+                engine.composerDraft = start + text
+                if eligible && voice.autoSendAfterDictation && !engine.isGenerating && !hasMedia &&
+                    engine.searchMode == .offline && !engine.isRemoteMode { submit() }
+            })
+        } label: {
+            Image(systemName: voice.isStarting ? "hourglass" : voice.isListening ? "waveform.circle.fill" : "mic")
+                .foregroundStyle(voice.isListening ? Color.red : Color.primary)
+                .frame(width: 40, height: 40)
+        }
+        .accessibilityLabel(voice.isListening ? "Diktat beenden" : "Diktat starten")
+        .contextMenu { Button("Sprache und Diktat") { sheet = .speech } }
+    }
+
+    private func photoPreview(_ photo: UIImage) -> some View {
+        HStack(spacing: 10) {
+            Image(uiImage: photo).resizable().scaledToFill().frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel("Fotovorschau")
+            VStack(alignment: .leading, spacing: 3) {
+                if engine.isRemoteMode || !engine.modelHasVision {
+                    Text("Nur Text möglich. Lies den Text aus und entferne das Bild.").font(.caption)
+                } else {
+                    Picker("Bilddetails", selection: $engine.visionMaxTokens) {
+                        ForEach([UInt32(64), 128, 192, 256], id: \.self) { tok in
+                            Text("\(tok) Bildtokens").tag(tok)
+                        }
+                    }.controlSize(.small)
+                }
+                Button("Text aus Foto einfügen") {
+                    processingPhoto = true
+                    let id = engine.activeThreadId
+                    Task {
+                        defer { processingPhoto = false }
+                        let result = await ImageRgbConverter.recognizeText(in: photo)
+                        guard id == engine.activeThreadId, engine.composerImage === photo else { return }
+                        if result.isEmpty { engine.lastError = "Auf dem Foto wurde kein Text erkannt." }
+                        else {
+                            engine.composerDraft += (hasText ? "\n\n" : "") + result
+                        }
+                    }
+                }
+                .font(.caption.bold()).disabled(processingPhoto || voice.isListening || voice.isStarting)
+            }
+            Spacer()
+            Button {
+                engine.composerImage = nil
+                resumeIfNeeded()
+            } label: { Image(systemName: "xmark.circle.fill").frame(width: 42, height: 42) }
+                .accessibilityLabel("Foto entfernen")
+        }.padding(.horizontal)
+    }
+
+    private func resumeIfNeeded() {
+        if engine.composerImage == nil { engine.resumeExpertCacheAfterUI() }
+    }
+
+    private func importPhoto(_ item: PhotosPickerItem) {
+        processingPhoto = true
+        let id = engine.activeThreadId
+        Task {
+            defer { selectedPhotoItem = nil; processingPhoto = false }
+            let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                if let file = try? await item.loadTransferable(type: TransferableImageFile.self) {
+                    defer { try? FileManager.default.removeItem(at: file.url) }
+                    if let image = ImageRgbConverter.downsample(url: file.url, maxSide: 1600) { return image }
+                }
+                guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+                return ImageRgbConverter.downsample(data: data, maxSide: 1600)
+            }.value
+            guard id == engine.activeThreadId, engine.composerImage == nil else { resumeIfNeeded(); return }
+            if let image { engine.composerImage = image }
+            else {
+                engine.lastError = "Das Foto konnte nicht geladen werden."
+                resumeIfNeeded()
+            }
+        }
+    }
+
+    private func submit(confirmed: Bool = false) {
+        guard canSubmit else { return }
+        let text = engine.composerDraft
+        if engine.isGenerating {
+            guard !hasMedia, engine.enqueuePrompt(text) else { return }
+            engine.composerDraft = ""
+        } else {
+            if engine.isRemoteMode && engine.composerDocument != nil && !confirmed {
+                confirmRemote = true
+                return
+            }
+            let count = engine.messages.count
+            engine.sendPrompt(text, image: engine.composerImage, document: engine.composerDocument, voice: voice)
+            guard engine.isGenerating || engine.messages.count > count else { return }
+            engine.composerDraft = ""
+            engine.composerImage = nil
+            engine.composerDocument = nil
+            isPinnedToBottom = true
+            isDraftFocused = false
+        }
+        acceptances += 1
+    }
+}
+
+struct VoicePreferencesView: View {
+    @EnvironmentObject var voice: VoiceManager
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Sprache", selection: $voice.voiceLocale) {
+                    Text("Deutsch").tag("de-DE")
+                    Text("Englisch").tag("en-US")
+                    Text("Französisch").tag("fr-FR")
+                    Text("Italienisch").tag("it-IT")
+                    Text("Spanisch").tag("es-ES")
+                    Text("Türkisch").tag("tr-TR")
+                }
+                Toggle("Nur auf diesem Gerät diktieren", isOn: $voice.deviceOnly)
+                Label(voice.canDictateOffline ? "Lokale Erkennung verfügbar" : "Lokale Erkennung nicht verfügbar",
+                      systemImage: voice.canDictateOffline ? "checkmark.shield" : "exclamationmark.triangle")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Toggle("Nach dem Diktieren senden", isOn: $voice.autoSendAfterDictation)
+            } header: {
+                Text("Diktat")
+            } footer: {
+                Text("Wenn du die lokale Beschränkung ausschaltest, kann iOS Sprache zur Erkennung an Apple senden. Automatisches Senden gilt nur für neue, leere Entwürfe im lokalen Modus ohne Websuche.")
+            }
+            Section("Vorlesen") {
+                Toggle("Antworten automatisch vorlesen", isOn: $voice.autoSpeakEnabled)
+                LabeledContent("Geschwindigkeit", value: String(format: "%.2f ×", voice.rateMultiplier))
+                Slider(value: $voice.rateMultiplier, in: 0.65...1.5, step: 0.05)
+                    .accessibilityLabel("Sprechgeschwindigkeit")
+                Button {
+                    if voice.isSpeaking { voice.stopSpeaking() }
+                    else { voice.speakFullMessage(example) }
+                } label: {
+                    Label(voice.isSpeaking ? "Vorlesen beenden" : "Stimme testen", systemImage: voice.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                }
+            }
+        }
+        .navigationTitle("Sprache und Diktat").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var example: String {
+        switch voice.voiceLocale {
+        case "en-US": return "This is how I will read your answers."
+        case "fr-FR": return "Voici comment je lirai tes réponses."
+        case "it-IT": return "Leggerò le tue risposte con questa voce."
+        case "es-ES": return "Voy a leer las respuestas con esta voz."
+        case "tr-TR": return "Yanıtlarını bu sesle okuyacağım."
+        default: return "So klingt meine Stimme, wenn ich dir eine Antwort vorlese."
+        }
+    }
+}
+
+private struct ChatMessageRow: View {
+    @EnvironmentObject var engine: EngineManager
+    @EnvironmentObject var voice: VoiceManager
+    @AppStorage("tf.showStats") private var showStats = false
+    @State private var copied = false
+    let msg: ChatMessage
+
+    private var user: Bool { msg.role == "user" }
+    private var latest: Bool { engine.messages.last?.id == msg.id }
+    private var waiting: Bool { latest && engine.isGenerating && !user }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if !user {
+                    Image("FoldMark").resizable().scaledToFit().frame(width: 23, height: 23)
+                        .clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+                }
+                Text(user ? "Du" : engine.preferences.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(user ? Color.secondary : Color.primary)
+                Spacer()
+                MessageActionsView(message: msg)
+            }
+            if let att = msg.attachmentTitle, !att.isEmpty {
+                ChatAttachmentLabel(title: att, document: msg.document)
+            }
+            if let img = msg.image {
+                Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 240)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Angehängtes Bild")
+            }
+            if !msg.thinking.isEmpty {
+                DisclosureGroup("Denkprozess anzeigen") {
+                    Text(msg.thinking).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.font(.subheadline)
+            }
+            tools
+            if msg.content.isEmpty && waiting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(msg.thinking.isEmpty ? "Antwort wird vorbereitet …" : "Denkt nach …").font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else if user {
+                Text(verbatim: msg.content).textSelection(.enabled).lineSpacing(2)
+            } else {
+                MarkdownMessageView(text: stripIncompleteToolCall(msg.content))
+            }
+            if showStats && !msg.statsLine.isEmpty {
+                Text(msg.statsLine).font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+            }
+            if !user && !msg.content.isEmpty && !waiting { actions }
+        }
+        .padding(user ? 15 : 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(user ? Color.foldAccent.opacity(0.10) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.leading, user ? 24 : 0)
+    }
+
+    @ViewBuilder private var tools: some View {
+        if msg.toolRecords.contains(where: { $0.name == "web_search" }) {
+            SourceCards(records: msg.toolRecords)
+        }
+        ForEach(msg.toolRecords.filter { $0.name != "web_search" }) { rec in
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Eingabe: \(rec.argumentsSummary)").foregroundStyle(.secondary)
+                    Text(verbatim: rec.output).foregroundStyle(rec.isError ? Color.red : Color.primary)
+                        .textSelection(.enabled)
+                }
+                .font(.system(.caption, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Label(String(format: "%@ · %.0f ms", rec.name, rec.durationMs),
+                      systemImage: rec.isError ? "exclamationmark.triangle" : "wrench.and.screwdriver")
+                    .font(.caption.bold()).foregroundStyle(rec.isError ? Color.red : Color.secondary)
+            }
+            .padding(9).background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 0) {
+            Button {
+                UIPasteboard.general.string = msg.content
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 44, height: 42)
+            }
+            .accessibilityLabel(copied ? "Kopiert" : "Antwort kopieren")
+            .sensoryFeedback(.success, trigger: copied) { _, flag in flag }
+            Button {
+                if voice.isSpeaking { voice.stopSpeaking() }
+                else { voice.speakFullMessage(msg.content) }
+            } label: {
+                Image(systemName: voice.isSpeaking ? "stop.circle" : "speaker.wave.2").frame(width: 44, height: 42)
+            }
+            .disabled(voice.isListening || voice.isStarting)
+            .accessibilityLabel(voice.isSpeaking ? "Vorlesen beenden" : "Antwort vorlesen")
+            if latest && !engine.isGenerating && engine.canChat {
+                Button {
+                    regenerate()
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 42)
+                }
+                .accessibilityLabel("Antwort neu erstellen")
+                if msg.hitMaxOutput && !engine.isRemoteMode {
+                    Spacer()
+                    Button("Weiterschreiben") { engine.continueLastMessage(voice: voice) }
+                        .buttonStyle(.bordered).controlSize(.small).foregroundStyle(Color.foldAccent)
+                }
+            }
+        }
+        .font(.subheadline).buttonStyle(.plain).foregroundStyle(.secondary)
+    }
+
+    private func regenerate() {
+        guard latest, !engine.isGenerating else { return }
+        voice.stopSpeaking()
+        engine.regenerateLastMessage(voice: voice)
     }
 
     private func stripIncompleteToolCall(_ raw: String) -> String {
@@ -1493,113 +1501,8 @@ struct ChatView: View {
         return s
     }
 
-    private func sendCurrentDraft() {
-        isDraftFocused = false
-        dismissKeyboard()
-        if voice.isListening {
-            voice.stopListening(triggerFinal: false)
-        }
-        isPinnedToBottom = true
-        let prompt = engine.composerDraft
-        let img = engine.composerImage
-        let doc = engine.composerDocument
-        engine.composerDraft = ""
-        engine.composerImage = nil
-        engine.composerDocument = nil
-        engine.sendPrompt(prompt, image: img, document: doc, voice: voice)
-    }
 }
 
-struct ChatHistorySheet: View {
-    @EnvironmentObject var engine: EngineManager
-    @EnvironmentObject var voice: VoiceManager
-    @Binding var isPresented: Bool
-    @State private var searchText = ""
-
-    private var filteredThreads: [ChatThread] {
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return engine.threads }
-        return engine.threads.filter { thread in
-            if thread.title.lowercased().contains(q) { return true }
-            return thread.messages.contains { $0.content.lowercased().contains(q) }
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if filteredThreads.isEmpty {
-                    Text(searchText.isEmpty ? "No saved chats yet. Start a conversation and it saves automatically." : "No matching chats.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(filteredThreads) { thread in
-                        Button {
-                            voice.stopSpeaking()
-                            engine.selectThread(thread)
-                            isPresented = false
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(thread.title)
-                                            .font(.subheadline.bold())
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        if thread.id == engine.activeThreadId {
-                                            Text("Active")
-                                                .font(.caption2.bold())
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(Color.foldAccent.opacity(0.15))
-                                                .foregroundStyle(Color.foldAccent)
-                                                .clipShape(Capsule())
-                                        }
-                                    }
-                                    HStack(spacing: 6) {
-                                        Text("\(thread.messages.count) msgs")
-                                        Text(thread.updatedAt, style: .relative)
-                                        if !thread.compactedSummary.isEmpty {
-                                            Text("Compacted")
-                                                .foregroundStyle(.purple)
-                                        }
-                                    }
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) {
-                                engine.deleteThread(thread)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                    }
-                }
-            }
-            .searchable(text: $searchText, prompt: "Chats durchsuchen")
-            .navigationTitle("Chats")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { isPresented = false }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        voice.stopSpeaking()
-                        engine.startNewChat(saveCurrent: true)
-                        isPresented = false
-                    } label: {
-                        Label("Neuer Chat", systemImage: "square.and.pencil")
-                    }
-                }
-            }
-        }
-    }
-}
 private extension Color {
     static let foldAccent = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -1640,29 +1543,47 @@ private struct FoldBanner: View {
     }
 }
 private struct FoldStart: View {
+    @EnvironmentObject var engine: EngineManager
+    @Environment(\.dynamicTypeSize) private var fontSize
     let insert: (String) -> Void
+
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 42, weight: .medium)).foregroundStyle(Color.foldAccent.gradient)
-                .padding(18).background(Color.foldAccent.opacity(0.09), in: Circle()).accessibilityHidden(true)
-            Text("Wie kann ich helfen?").font(.system(.title2, design: .rounded, weight: .bold)).multilineTextAlignment(.center)
-            Text("TensorFold  ·  Lokal auf deinem Gerät").font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 12)
-            suggestion("text.alignleft", "Text zusammenfassen", "Fasse diesen Text in drei Kernpunkten zusammen und nenne offene Fragen:\n")
-            suggestion("chevron.left.forwardslash.chevron.right", "Code prüfen", "Prüfe diesen Code auf Fehler und schlage konkrete Korrekturen vor:\n")
-            suggestion("lightbulb", "Etwas verstehen", "Erkläre mir anhand eines einfachen Beispiels, wie das funktioniert: ")
+        VStack(spacing: 18) {
+            Image("FoldMark").resizable().scaledToFit().frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                .shadow(color: Color.foldAccent.opacity(0.16), radius: 15, y: 7).accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text("Was hast du vor?")
+                    .font(.system(.title, design: .rounded, weight: .bold)).multilineTextAlignment(.center)
+                if engine.canChat {
+                    Label(engine.isRemoteMode ? "Antworten von deinem PC" : "Antworten auf diesem Gerät",
+                          systemImage: engine.isRemoteMode ? "desktopcomputer" : "iphone")
+                        .foregroundStyle(.secondary).font(.subheadline)
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: fontSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                suggestion("text.alignleft", "Zusammenfassen", "Fasse diesen Text kurz zusammen und nenne offene Fragen.\n")
+                suggestion("chevron.left.forwardslash.chevron.right", "Code prüfen", "Prüfe meinen Code und erkläre, was ich ändern sollte.\n")
+                suggestion("lightbulb", "Etwas verstehen", "Erkläre mir mit einem einfachen Beispiel, wie das funktioniert.\n")
+                suggestion("checklist", "Plan erstellen", "Erstelle einen konkreten Plan für dieses Vorhaben.\n")
+            }
         }
-        .padding(.top, 22).frame(maxWidth: 450).frame(maxWidth: .infinity)
+        .padding(.top, 14).frame(maxWidth: 520).frame(maxWidth: .infinity)
     }
+
     private func suggestion(_ icon: String, _ name: String, _ prompt: String) -> some View {
         Button { insert(prompt) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).foregroundStyle(Color.foldAccent).frame(width: 24)
-                Text(name).font(.body.weight(.medium)).multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: "arrow.up.left").font(.caption.bold()).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Image(systemName: icon).foregroundStyle(Color.foldAccent).font(.title3.weight(.medium))
+                    Spacer()
+                    Image(systemName: "arrow.up.left").font(.caption).foregroundStyle(.secondary)
+                }.accessibilityHidden(true)
+                Text(name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(15).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 17))
+            .padding(14).frame(maxWidth: .infinity, minHeight: 98, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
         }.buttonStyle(.plain)
     }
 }
@@ -1683,20 +1604,17 @@ private struct SearchControls: View {
                     }
                 }
             } label: {
-                Label(engine.searchMode.rawValue, systemImage: engine.searchMode == .offline ? "lock.fill" : "globe")
-                    .font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 40)
+                Label(engine.searchMode == .offline && engine.isRemoteMode ? "Web aus" : engine.searchMode.rawValue,
+                      systemImage: engine.searchMode == .offline ? "globe" : "globe.europe.africa.fill")
+                    .font(.caption.weight(.semibold)).padding(.horizontal, 8).frame(minHeight: 40)
                     .background(Color.foldAccent.opacity(0.10), in: Capsule())
-            }.disabled(engine.isGenerating)
-            Spacer()
-            Text(engine.searchMode == .offline ? "Keine Websuche" : (engine.searchMode == .auto ? "Bei Suchbegriffen · FreeSerp" : "Jede Textfrage · FreeSerp"))
-                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }.disabled(engine.isGenerating).accessibilityLabel("Websuche").accessibilityValue(engine.searchMode.rawValue)
         }
-        .padding(.horizontal, 18)
         .alert("Webzugriff aktivieren?", isPresented: $consent) {
             Button("Abbrechen", role: .cancel) {}
             Button(pending.rawValue + " aktivieren") { engine.searchMode = pending }
         } message: {
-            Text("Web sendet jede Textfrage, Auto nur bei Schlüsselwörtern wie „heute“ oder „suche“. Der aktuelle Text geht an FreeSerp, auch bei Diktat oder erneutem Generieren. Einzelne HTTPS-Links öffnet die App direkt. Verlauf und Anhänge bleiben lokal. Keine vertraulichen Angaben eingeben. Die Auswahl gilt bis zum Umschalten oder Neustart.")
+            Text("Web sendet jede Textfrage, Auto nur bei Schlüsselwörtern wie „heute“ oder „suche“. Der aktuelle Text geht an FreeSerp, auch bei Diktat oder erneutem Generieren. Einzelne HTTPS-Links öffnet die App direkt. Trenne bis zu drei Suchanfragen oder Links mit || für eine gemeinsame Suche. Anhänge gehen nicht an die Suchmaschine. Im PC-Modus verarbeitet dein Computer die Anfrage. Keine vertraulichen Angaben eingeben. Die Auswahl gilt bis zum Umschalten oder Neustart.")
         }
     }
 }
@@ -1723,3 +1641,4 @@ private struct SourceCards: View {
         }.padding(12).background(Color.foldAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
     }
 }
+

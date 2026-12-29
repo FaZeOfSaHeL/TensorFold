@@ -15,6 +15,12 @@
 		AA0000080000000000000001 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000001 /* CameraPicker.swift */; };
 		AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* MarkdownMessageView.swift */; };
 		AA0000100000000000000001 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* ChatStore.swift */; };
+		AA0000300000000000000001 /* AssistantState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000300000000000000001 /* AssistantState.swift */; };
+		AA0000310000000000000001 /* ChatControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000310000000000000001 /* ChatControls.swift */; };
+		AA0000320000000000000001 /* DocumentImporterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000320000000000000001 /* DocumentImporterView.swift */; };
+		AA0000330000000000000001 /* OfficeReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000330000000000000001 /* OfficeReader.swift */; };
+		AA0000340000000000000001 /* PCConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000340000000000000001 /* PCConnection.swift */; };
+		AA0000350000000000000001 /* SettingsHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000350000000000000001 /* SettingsHub.swift */; };
 		AA0000140000000000000001 /* ModelDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000170000000000000001 /* ModelDiscovery.swift */; };
 		AA0000110000000000000001 /* ChatHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000140000000000000001 /* ChatHistory.swift */; };
 		AA0000120000000000000001 /* HistoryContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000150000000000000001 /* HistoryContext.swift */; };
@@ -32,6 +38,12 @@
 		BB0000100000000000000001 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		BB0000110000000000000001 /* MarkdownMessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownMessageView.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+		BB0000300000000000000001 /* AssistantState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantState.swift; sourceTree = "<group>"; };
+		BB0000310000000000000001 /* ChatControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatControls.swift; sourceTree = "<group>"; };
+		BB0000320000000000000001 /* DocumentImporterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentImporterView.swift; sourceTree = "<group>"; };
+		BB0000330000000000000001 /* OfficeReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeReader.swift; sourceTree = "<group>"; };
+		BB0000340000000000000001 /* PCConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCConnection.swift; sourceTree = "<group>"; };
+		BB0000350000000000000001 /* SettingsHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsHub.swift; sourceTree = "<group>"; };
 		BB0000170000000000000001 /* ModelDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDiscovery.swift; sourceTree = "<group>"; };
 		BB0000140000000000000001 /* ChatHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHistory.swift; sourceTree = "<group>"; };
 		BB0000150000000000000001 /* HistoryContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryContext.swift; sourceTree = "<group>"; };
@@ -77,6 +89,12 @@
 				BB0000100000000000000001 /* CameraPicker.swift */,
 				BB0000110000000000000001 /* MarkdownMessageView.swift */,
 				BB0000120000000000000001 /* ChatStore.swift */,
+				BB0000300000000000000001 /* AssistantState.swift */,
+				BB0000310000000000000001 /* ChatControls.swift */,
+				BB0000320000000000000001 /* DocumentImporterView.swift */,
+				BB0000330000000000000001 /* OfficeReader.swift */,
+				BB0000340000000000000001 /* PCConnection.swift */,
+				BB0000350000000000000001 /* SettingsHub.swift */,
 				BB0000170000000000000001 /* ModelDiscovery.swift */,
 				BB0000140000000000000001 /* ChatHistory.swift */,
 				BB0000150000000000000001 /* HistoryContext.swift */,
@@ -182,6 +200,12 @@
 				AA0000080000000000000001 /* CameraPicker.swift in Sources */,
 				AA0000090000000000000001 /* MarkdownMessageView.swift in Sources */,
 				AA0000100000000000000001 /* ChatStore.swift in Sources */,
+				AA0000300000000000000001 /* AssistantState.swift in Sources */,
+				AA0000310000000000000001 /* ChatControls.swift in Sources */,
+				AA0000320000000000000001 /* DocumentImporterView.swift in Sources */,
+				AA0000330000000000000001 /* OfficeReader.swift in Sources */,
+				AA0000340000000000000001 /* PCConnection.swift in Sources */,
+				AA0000350000000000000001 /* SettingsHub.swift in Sources */,
 				AA0000140000000000000001 /* ModelDiscovery.swift in Sources */,
 				AA0000110000000000000001 /* ChatHistory.swift in Sources */,
 				AA0000120000000000000001 /* HistoryContext.swift in Sources */,
@@ -225,7 +249,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 20;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -237,7 +261,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 0.7.1;
+				MARKETING_VERSION = 0.8.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ltensorfold_qwen4_ios",
@@ -257,7 +281,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 20;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -269,7 +293,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 0.7.1;
+				MARKETING_VERSION = 0.8.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ltensorfold_qwen4_ios",
