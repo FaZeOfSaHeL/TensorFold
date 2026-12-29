@@ -123,6 +123,15 @@ private struct ObsidianPanel: View {
                     Toggle("Automatisch als Wissen nutzen", isOn: Binding(
                         get: { knowledge.enabled }, set: { knowledge.setEnabled($0) }
                     )).tint(.purple).disabled(engine.isGenerating || knowledge.working)
+                    Toggle("Deep Research lokal mit Notizen vergleichen", isOn: Binding(
+                        get: { knowledge.compareResearch }, set: { knowledge.setCompare($0) }
+                    )).tint(.purple).disabled(engine.isGenerating || knowledge.working)
+                    Text("Nur deine eingegebene Suchfrage wird online recherchiert. Die ausgewählten Notizauszüge werden auf dem Gerät mit den Webquellen verglichen.").font(.caption).foregroundStyle(.secondary)
+                    Toggle("Semantisches Gedächtnis", isOn: Binding(
+                        get: { knowledge.semantic }, set: { knowledge.setSemantic($0) }
+                    )).tint(.purple).disabled(engine.isGenerating || knowledge.working)
+                    Text("Vergleicht Themen und Begriffe mit einem eingebauten Sprachmodell. Beim ersten Mal kann das Einlesen länger dauern. Alles bleibt lokal.")
+                        .font(.caption).foregroundStyle(.secondary)
                     TextField("Dein Name im Wiki (optional)", text: Binding(
                         get: { knowledge.subject }, set: { knowledge.setSubject($0) }
                     )).autocorrectionDisabled().disabled(engine.isGenerating || knowledge.working)
@@ -155,6 +164,16 @@ private struct ObsidianPanel: View {
                     }
                 }
                 if knowledge.enabled {
+                    ForEach(knowledge.sources) { source in
+                        NavigationLink {
+                            WikiPanel(knowledge: knowledge, source: source)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Label("Wiki-Pflege · " + source.name, systemImage: "books.vertical")
+                                if let status = knowledge.wikiStatus[source.id] { Text(verbatim: status).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
                     Button("Bestand prüfen") {
                         Task { _ = try? await knowledge.find("", budget: 0) }
                     }.disabled(engine.isGenerating || knowledge.working || saving)
@@ -162,7 +181,7 @@ private struct ObsidianPanel: View {
             } header: {
                 Label("Automatisches Wissen", systemImage: "diamond.fill").foregroundStyle(.purple)
             } footer: {
-                Text("Hinzufügen merkt sich den Ordner auch nach einem Neustart. Bei lokalen Fragen sucht TensorFold in Markdown und in TXT unter Raw. Nur passende Auszüge gehen ans lokale Modell. Antworten können daraus zitieren. Temporäre Chats, PC-Modus und Webrecherchen bleiben ausgenommen. Entfernen löscht nur die Freigabe.")
+                Text("Hinzufügen merkt sich den Ordner auch nach einem Neustart. Bei lokalen Fragen sucht TensorFold in Markdown und in TXT unter Raw. Nur passende Auszüge gehen ans lokale Modell. Antworten können daraus zitieren. Temporäre Chats und PC-Modus sind ausgenommen. Nur bei Deep Research ist ein lokaler Vergleich optional. Entfernen löscht nur die Freigabe.")
             }
         }
     }
@@ -329,6 +348,7 @@ private struct ObsidianPanel: View {
             switch result {
             case .success(let path):
                 savedPath = path
+                knowledge.scheduleWiki(force: true)
                 refresh(folder)
             case .failure: warning = "Speichern fehlgeschlagen. Prüfe Titel, Schreibrechte und verfügbaren Speicher."
             }
@@ -339,6 +359,73 @@ private struct ObsidianPanel: View {
         guard access.vault?.id == folder.id, let url = ObsidianVault(folder: folder).openURL(path) else { return }
         openURL(url) { ok in
             if !ok { warning = "Obsidian konnte die Notiz nicht öffnen. Prüfe die App und den Vault-Namen." }
+        }
+    }
+}
+
+private struct WikiPanel: View {
+    @ObservedObject var knowledge: ObsidianKnowledge
+    @EnvironmentObject private var engine: EngineManager
+    let source: ObsidianKnowledge.Source
+    @State private var autoConfirm = false
+    @State private var applyConfirm = false
+    private var allowed: Bool {
+        !engine.isTemporary && engine.isUnlocked && engine.deviceAccess.mode != .off &&
+        knowledge.enabled && knowledge.sources.contains(where: { $0.id == source.id })
+    }
+    private var locked: Bool { !allowed || knowledge.wikiWorking || knowledge.working || engine.isGenerating }
+    var body: some View {
+        List {
+            if allowed {
+                Section {
+                    Toggle("Änderungen automatisch eintragen", isOn: Binding(
+                        get: { knowledge.automatic(source) },
+                        set: { wants in
+                            if wants { autoConfirm = true }
+                            else { knowledge.setAutomatic(source, false) }
+                        }
+                    )).disabled(locked)
+                    Text("Neue Markdown- und Textquellen in Raw sowie Markdown in TensorFold und Output werden im Vordergrund geprüft. Das Original bleibt erhalten. Bei Änderungen entsteht eine neue Fassung.").font(.footnote)
+                    if knowledge.wikiWorking { ProgressView("Wiki wird geprüft …") }
+                    if let message = knowledge.wikiStatus[source.id] { Text(verbatim: message).font(.footnote) }
+                    Button("Neu prüfen") { knowledge.checkWiki(source) }.disabled(locked)
+                } header: { Text(verbatim: source.name) } footer: {
+                    Text("Pro Durchlauf bis zu 24 Quellen. Die automatische Pflege läuft bei lokalen Anfragen und beim Öffnen, solange der Vault freigegeben ist.")
+                }
+                if let plan = knowledge.proposals[source.id] {
+                    if !plan.edits.isEmpty {
+                        Section {
+                            ForEach(plan.edits) { edit in
+                                DisclosureGroup {
+                                    Text(verbatim: edit.addition).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                                } label: {
+                                    Label(edit.path, systemImage: edit.previous == nil ? "doc.badge.plus" : "text.append").font(.subheadline)
+                                }
+                            }
+                            Button("Vorschlag übernehmen") { applyConfirm = true }.disabled(locked)
+                        } header: { Text("Neue Seiten und Ergänzungen") }
+                    }
+                    Section("Prüfhinweise") {
+                        if plan.issues.isEmpty { Text("Keine Hinweise in den geprüften Dateien.") }
+                        ForEach(Array(plan.issues.enumerated()), id: \.offset) { _, item in
+                            Text(verbatim: item).font(.footnote).textSelection(.enabled)
+                        }
+                    }
+                }
+            } else { Text("Aktiviere für diesen Vault das automatische Wissen und den Gerätezugriff.") }
+        }
+        .navigationTitle("Wiki-Pflege")
+        .onAppear { if !locked { knowledge.checkWiki(source, automatic: true) } }
+        .alert("Wiki automatisch pflegen?", isPresented: $autoConfirm) {
+            Button("Abbrechen", role: .cancel) {}
+            Button("Für diesen Vault aktivieren") {
+                if !locked { knowledge.setAutomatic(source, true); knowledge.checkWiki(source, automatic: true) }
+            }
+        } message: {
+            Text("TensorFold darf künftig ohne erneute Nachfrage Auszüge unter Wiki/sources erstellen und index.md, overview.md und log.md ergänzen. Auch private Inhalte können so in synchronisierte Notizen gelangen.")
+        }
+        .confirmationDialog("Angezeigte Ergänzungen schreiben?", isPresented: $applyConfirm, titleVisibility: .visible) {
+            Button("In Wiki übernehmen") { if !locked { knowledge.checkWiki(source, apply: true) } }
         }
     }
 }
@@ -355,6 +442,9 @@ final class ObsidianKnowledge: ObservableObject {
     private struct Preferences: Codable {
         var enabled = false
         var subject: String?
+        var semantic: Bool?
+        var compareResearch: Bool?
+        var automaticWiki: Set<UUID>?
         var folders = [Source]()
     }
     private struct Active {
@@ -374,11 +464,113 @@ final class ObsidianKnowledge: ObservableObject {
     @Published private(set) var progress = ""
     @Published private(set) var working = false
     @Published private(set) var issue = ""
+    @Published private(set) var proposals = [UUID: WikiPlan]()
+    @Published private(set) var wikiStatus = [UUID: String]()
+    @Published private(set) var wikiWorking = false
+    private var wikiTask: Task<Void, Never>?
+    private var checkedAt = [UUID: Date]()
+
+    func automatic(_ source: Source) -> Bool {
+        preferences.automaticWiki?.contains(source.id) == true
+    }
+
+    func setAutomatic(_ source: Source, _ wants: Bool) {
+        guard sources.contains(where: { $0.id == source.id }) else { return }
+        var next = preferences
+        var ids = next.automaticWiki ?? []
+        if wants { ids.insert(source.id) } else { ids.remove(source.id) }
+        next.automaticWiki = ids
+        do { try persist(next) }
+        catch {
+            if !wants { preferences = next }
+            issue = "Die Wiki-Einstellung konnte nicht dauerhaft gespeichert werden."
+        }
+    }
+
+    func scheduleWiki(force: Bool = false) {
+        guard enabled, !wikiWorking else { return }
+        let targets = sources.filter { force || Date().timeIntervalSince(checkedAt[$0.id] ?? .distantPast) >= 60 }
+        if !targets.isEmpty { performWiki(targets, automatic: true) }
+    }
+    func checkWiki(_ source: Source, automatic: Bool = false, apply: Bool = false) {
+        performWiki([source], automatic: automatic, apply: apply)
+    }
+    private func performWiki(_ sources: [Source], automatic: Bool, apply: Bool = false) {
+        guard enabled, !wikiWorking else { return }
+        wikiWorking = true
+        let token = revision
+        wikiTask = Task {
+            defer {
+                if token == revision { self.wikiWorking = false; self.wikiTask = nil }
+            }
+            for source in sources {
+                guard !Task.isCancelled, token == revision, self.sources.contains(where: { $0.id == source.id }) else { return }
+                let id = source.id
+                do {
+                    let grant = try self.open(source)
+                    let folder = grant.folder
+                    let preview = self.proposals[id]
+                    let commit = apply || (automatic && self.automatic(source))
+                    let job = Task.detached(priority: .utility) { () throws -> (WikiPlan, Int) in
+                        var plan: WikiPlan
+                        if apply {
+                            guard let preview else { throw CocoaError(.fileNoSuchFile) }
+                            plan = preview
+                        } else { plan = try WikiMaintenance.scan(folder) }
+                        try Task.checkCancellation()
+                        let count = plan.edits.count
+                        if commit && count > 0 {
+                            try ObsidianVault(folder: folder).applyWiki(plan)
+                            return (try WikiMaintenance.scan(folder), count)
+                        }
+                        return (plan, 0)
+                    }
+                    let (result, written) = try await withTaskCancellationHandler(operation: {
+                        try await job.value
+                    }, onCancel: { job.cancel() })
+                    guard !Task.isCancelled, token == revision else { return }
+                    self.proposals[id] = result
+                    self.wikiStatus[id] = (written > 0 ? "\(written) Dateien ergänzt. " : "") + result.summary
+                    self.checkedAt[id] = Date()
+                } catch {
+                    guard !Task.isCancelled, token == revision else { return }
+                    self.proposals[id] = nil
+                    self.wikiStatus[id] = "Prüfe Ordnerfreigabe, Speicher und zwischenzeitliche Änderungen. Vor dem Übernehmen erneut prüfen."
+                }
+            }
+        }
+    }
     private var active = [UUID: Active]()
     private(set) var revision = UUID()
     var sources: [Source] { preferences.folders }
     var enabled: Bool { preferences.enabled && !sources.isEmpty }
     var subject: String { preferences.subject ?? "" }
+
+    var compareResearch: Bool { preferences.compareResearch == true }
+    func setCompare(_ enabled: Bool) {
+        var next = preferences
+        next.compareResearch = enabled
+        pause()
+        do { try persist(next) }
+        catch { issue = "Die Rechercheoption konnte nicht gespeichert werden." }
+    }
+
+    func sourceURL(_ path: String) -> URL? {
+        let parts = path.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard enabled, parts.count == 2, !parts[0].isEmpty else { return nil }
+        let matches = sources.filter { $0.name == String(parts[0]) }
+        guard matches.count == 1, let source = matches.first, let grant = try? open(source) else { return nil }
+        return ObsidianVault(folder: grant.folder).openURL(String(parts[1]))
+    }
+
+    var semantic: Bool { preferences.semantic ?? true }
+    func setSemantic(_ enabled: Bool) {
+        var next = preferences
+        next.semantic = enabled
+        pause()
+        do { try persist(next) }
+        catch { issue = "Die Suchoption konnte nicht gespeichert werden." }
+    }
 
     func setSubject(_ name: String) {
         var next = preferences
@@ -411,6 +603,12 @@ final class ObsidianKnowledge: ObservableObject {
     }
 
     func pause() {
+        wikiTask?.cancel()
+        wikiWorking = false
+        wikiTask = nil
+        checkedAt.removeAll()
+        proposals.removeAll()
+        wikiStatus.removeAll()
         revision = UUID()
         working = false
         progress = ""
@@ -435,6 +633,7 @@ final class ObsidianKnowledge: ObservableObject {
     func forget(_ id: UUID) {
         var next = preferences
         next.folders.removeAll { $0.id == id }
+        next.automaticWiki?.remove(id)
         if next.folders.isEmpty { next.enabled = false; next.subject = nil }
         pause()
         do { try persist(next) }
@@ -509,7 +708,8 @@ final class ObsidianKnowledge: ObservableObject {
                                    options: .regularExpression) != nil
         let words = personal && !subject.isEmpty ? subject + " " + query : query
         var notes = 0, skipped = 0, failed = 0
-        var batches = [[(String, String)]]()
+        var batches = [[(String, String, Bool)]]()
+        var meaning = 0, vectors = false
         working = true
         defer { if token == revision { working = false } }
         for source in sources {
@@ -518,11 +718,12 @@ final class ObsidianKnowledge: ObservableObject {
             progress = "Durchsuche „\(source.name)“ …"
             do {
                 let grant = try open(source)
-                let result = try await grant.index.search(folder: grant.folder, query: words, budget: budget)
+                let result = try await grant.index.search(folder: grant.folder, query: words, budget: budget, semantic: semantic)
                 guard token == revision else { throw CancellationError() }
                 notes += result.count
                 skipped += result.skipped
-                batches.append(result.hits.map { (grant.folder.root.lastPathComponent + "/" + $0.path, $0.text) })
+                vectors = vectors || result.vectors
+                batches.append(result.hits.map { (grant.folder.root.lastPathComponent + "/" + $0.path, $0.text, $0.semantic) })
             } catch is CancellationError { throw CancellationError() }
             catch {
                 if let grant = active.removeValue(forKey: source.id) {
@@ -545,7 +746,7 @@ final class ObsidianKnowledge: ObservableObject {
         for n in 0..<(batches.map(\.count).max() ?? 0) {
             for batch in batches where n < batch.count {
                 guard remaining > 120, evidence.sources.count < 5 else { break }
-                let (path, body) = batch[n]
+                let (path, body, similar) = batch[n]
                 guard seen.insert(body).inserted else { continue }
                 let name = String(quoted(path).suffix(200))
                 let reserve = max(1, min(5, batches.filter { !$0.isEmpty }.count))
@@ -553,16 +754,19 @@ final class ObsidianKnowledge: ObservableObject {
                 let value = String(quoted(body).prefix(max(0, size - name.count - 18)))
                 guard !value.isEmpty else { continue }
                 evidence.sources.append(path)
+                if similar { meaning += 1 }
                 let item = "[N\(evidence.sources.count)] \(name)\n\(value)"
                 evidence.snippets.append(item)
                 remaining -= item.count + 2
             }
         }
         evidence.info = "\(notes) Dateien geprüft · \(evidence.sources.count) Treffer verwendet"
+        if semantic { evidence.info += vectors ? " · Semantik aktiv (\(meaning) ohne Worttreffer)" : " · Nur Wortsuche verfügbar" }
         if skipped > 0 { evidence.info += " · \(skipped) übersprungen" }
         if failed > 0 { evidence.info += " · \(failed) Vault(s) nicht erreichbar. Ordner erneut auswählen." }
         evidence.incomplete = failed + skipped > 0
         progress = evidence.info
+        scheduleWiki()
         return evidence
     }
 }

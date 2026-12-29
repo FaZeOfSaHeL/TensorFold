@@ -1,0 +1,118 @@
+import Foundation
+
+/// Public input is deliberately the only source of outgoing query text.
+/// Never add a model answer, URL supplied by a page, history or a private note.
+enum DeepResearch {
+    static func terms(_ text: String) -> [String] {
+        let ignored = Set("aber auch bei der den die das dem ein eine einer und oder mit sind wie gibt über was aus für von hat zum welche kann ist eine ich nach bitte mir über warum wer man this what the for from and that with are how can you which".split(separator: " ").map(String.init))
+        var seen = Set<String>()
+        return text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            .filter { $0.count >= 3 && $0.count <= 48 && !ignored.contains($0) && seen.insert($0).inserted }
+    }
+
+    static func plan(_ raw: String) throws -> [String] {
+        let initial = try FoldSearch.parts(raw, mode: .deep)
+        var queries = initial
+        let topics = initial.filter { FoldSearch.address($0) == nil }
+        guard !topics.isEmpty else { return initial }
+        for topic in topics {
+            guard queries.count < 5 else { break }
+            let subject = String(topic.prefix(242))
+            let q = subject + " official documentation Primärquelle"
+            _ = try FoldSearch.requestURL(q)
+            queries.append(q)
+        }
+        if queries.count < 5, let topic = topics.first {
+            let q = String(topic.prefix(242)) + " Studie Vergleich Grenzen Kritik"
+            _ = try FoldSearch.requestURL(q)
+            queries.append(q)
+        }
+        return queries
+    }
+
+    // Only the choice of a gap depends on the public result set. Page text
+    // cannot submit arbitrary new terms or ask the app to fetch more links.
+    static func followUp(_ raw: String, hits: [SearchHit]) throws -> String? {
+        let base = try FoldSearch.parts(raw, mode: .deep)
+        guard base.count < 6 else { return nil }
+        let topics = base.filter { FoldSearch.address($0) == nil }
+        guard let topic = topics.first else { return nil }
+        let context = hits.prefix(18).map { ($0.title + " " + $0.snippet).lowercased() }.joined(separator: " ")
+        let missing = terms(topics.joined(separator: " ")).filter { !context.contains($0) }
+        let suffix = missing.isEmpty ? " unabhängige Untersuchung Daten aktuell" : " " + missing.prefix(3).joined(separator: " ") + " evidence"
+        let q = String((String(topic.prefix(220)) + suffix).prefix(300))
+        _ = try FoldSearch.requestURL(q)
+        return q
+    }
+
+    static func excerpt(_ text: String, topic: String, limit: Int = 1400) -> String {
+        if text.count <= limit { return text }
+        let words = terms(topic)
+        var sections = [(Int, Int, String)]()
+        var rest = text[...]
+        while !rest.isEmpty, sections.count < 140 {
+            var next = rest.prefix(min(520, limit))
+            if next.endIndex < rest.endIndex, let sep = next.suffix(110).lastIndex(where: { $0.isWhitespace }) {
+                next = rest[...sep]
+            }
+            rest = rest[next.endIndex...]
+            let body = String(next), lower = body.lowercased()
+            let score = words.reduce(0) { $0 + (lower.contains($1) ? 5 : 0) }
+            sections.append((sections.count, score, body))
+        }
+        sections.sort { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
+        let selected = sections.prefix(max(1, limit / 450)).sorted { $0.0 < $1.0 }
+        return String(selected.map { $0.2 }.joined(separator: " … ").prefix(limit))
+    }
+
+    static func diversified(_ hits: [SearchHit], limit: Int = 8) -> [SearchHit] {
+        var seen = Set<String>(), unique = [SearchHit](), others = [SearchHit]()
+        for hit in hits {
+            let domain = (hit.url.host ?? "").lowercased().replacingOccurrences(of: #"^www\."#, with: "", options: .regularExpression)
+            if seen.insert(domain).inserted { unique.append(hit) } else { others.append(hit) }
+        }
+        return Array((unique + others).prefix(limit))
+    }
+
+    typealias Update = @Sendable (String) async -> Void
+    static func execute(_ raw: String, update: Update?) async throws -> [SearchHit] {
+        let queries = try plan(raw)
+        await update?("1/4 · \(queries.count) Suchaufträge und Direktlinks prüfen")
+        let first = try await FoldSearch.run(queries, mode: .deep)
+        var combined = FoldSearch.combine(first.map(\.hits))
+        var queriesRun = queries.count
+        await update?("2/4 · \(combined.count) Treffer, Gegenbelege und Lücken prüfen")
+        if queries.count < 6, let next = try followUp(raw, hits: combined), !queries.contains(next) {
+            queriesRun += 1
+            let second = try await FoldSearch.run([next], mode: .deep)
+            combined = FoldSearch.combine([combined] + second.map(\.hits))
+        }
+        guard !combined.isEmpty else { throw first.compactMap(\.failure).first ?? WebIssue.empty }
+        let direct = queries.filter { FoldSearch.address($0) != nil }.count
+        let candidates = diversified(combined.filter { !$0.pageRead }, limit: 8 - direct)
+        await update?("3/4 · Lese \(direct + candidates.count) Seiten aus \(queriesRun) Aufträgen")
+        let loaded = try await FoldSearch.run(candidates.map { $0.url.absoluteString }, mode: .deep)
+        var pages = [URL: SearchHit]()
+        for batch in loaded {
+            let item = candidates[batch.index]
+            if let source = batch.hits.first, source.pageRead, source.url == item.url {
+                pages[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true)
+            }
+        }
+        let directHits = combined.filter(\.pageRead)
+        let selected = candidates.map { pages[$0.url] ?? $0 }
+        let result = directHits + selected.filter(\.pageRead) + selected.filter { !$0.pageRead }
+        try Task.checkCancellation()
+        await update?("4/4 · \(result.filter(\.pageRead).count) gelesene Seiten und \(result.filter { !$0.pageRead }.count) Suchauszüge auswerten")
+        return result.map { SearchHit(title: $0.title, url: $0.url, snippet: excerpt($0.snippet, topic: raw), pageRead: $0.pageRead) }
+    }
+
+    static let instructions = """
+    Research brief: Write a concise, structured report in the user's language. Start with the answer.
+    Compare the sources by claim, reliability and recency. Distinguish excerpts from downloaded pages.
+    Cite every factual paragraph with supporting source numbers [1], [2], etc. For any separately provided
+    local notes use [N1] and clearly distinguish them from public findings. Do not invent dates, sources
+    or agreement. Identify opposing claims and gaps explicitly. If fewer than two independent sources
+    support a claim, say so. Finish with open questions and a practical next step. Do not print URLs.
+    """
+}

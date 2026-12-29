@@ -372,7 +372,7 @@ import Darwin
 #endif
 
 enum SearchMode: String, CaseIterable {
-    case offline = "Offline", auto = "Auto", web = "Web", full = "Vollzugriff"
+    case offline = "Offline", auto = "Auto", web = "Web", full = "Vollzugriff", deep = "Deep Research"
 
     func wants(_ text: String) -> Bool {
         guard self != .offline else { return false }
@@ -398,7 +398,7 @@ enum SearchMode: String, CaseIterable {
         if matches(#"\b(?:mein name ist|meine (?:dateien|nachrichten|notizen|passworter|termine|erinnerungen)|was haben wir)\b"#) ||
             Self.isCapabilityQuestion(input) ||
             matches(#"^(?:hallo|hey|hi|moin|servus|danke|vielen dank|guten (?:morgen|tag|abend)|hello|thanks|ok|ja|nein|weiter|mach weiter|kannst du das)[.!? ]*$"#) { return false }
-        if self == .web || self == .full { return true }
+        if self == .web || self == .full || self == .deep { return true }
         return matches(#"\b(aktuell\w*|heute|derzeit|momentan|jetzt|neueste\w*|neuste\w*|gestern|morgen|nachrichten|wetter\w*|offnungszeiten|geoffnet|preis\w*|such[e]?|recherchier[e]?|internet|online|quellen|googl[e]?|news|latest|search|current\w*|today|weather|https?)\b"#)
     }
     static func isCapabilityQuestion(_ text: String) -> Bool {
@@ -538,7 +538,7 @@ enum FoldSearch {
     static func parts(_ raw: String, mode: SearchMode = .web) throws -> [String] {
         guard mode != .offline, raw.utf8.count <= 13000 else { throw WebIssue.query }
         let chunks = raw.components(separatedBy: "||").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard chunks.count <= (mode == .full ? 6 : 3) else { throw WebIssue.query }
+        guard chunks.count <= (mode == .full || mode == .deep ? 6 : 3) else { throw WebIssue.query }
         var seen = Set<String>()
         var queries = [String]()
         for query in chunks {
@@ -575,13 +575,13 @@ enum FoldSearch {
         return Array(candidates.prefix(max(0, 6 - directCount)))
     }
 
-    private struct Batch: Sendable {
+    struct Batch: Sendable {
         let index: Int
         let hits: [SearchHit]
         let failure: WebIssue?
     }
 
-    private static func run(_ requests: [String], mode: SearchMode) async throws -> [Batch] {
+    static func run(_ requests: [String], mode: SearchMode) async throws -> [Batch] {
         var batches = [Batch]()
         // At most three active requests, including DNS checks. One bad page is not fatal.
         for start in stride(from: 0, to: requests.count, by: 3) {
@@ -608,7 +608,8 @@ enum FoldSearch {
         return batches
     }
 
-    static func research(_ raw: String, mode: SearchMode = .web) async throws -> [SearchHit] {
+    static func research(_ raw: String, mode: SearchMode = .web, update: DeepResearch.Update? = nil) async throws -> [SearchHit] {
+        if mode == .deep { return try await DeepResearch.execute(raw, update: update) }
         try Task.checkCancellation()
         let queries = try parts(raw, mode: mode)
         let batches = try await run(queries, mode: mode)
@@ -717,10 +718,10 @@ enum FoldSearch {
             if let body = html.range(of: #"(?i)<body\b[^>]*>"#, options: .regularExpression) {
                 html = String(html[body.upperBound...])
             }
-            let excerpt = clean(html, 3000)
+            let excerpt = clean(html, mode == .deep ? 52_000 : 3000)
             guard !excerpt.isEmpty else { throw WebIssue.link }
             return [SearchHit(title: host, url: url, snippet: excerpt, pageRead: true)]
         }
-        return try parse(data, limit: mode == .full ? 6 : 5)
+        return try parse(data, limit: mode == .deep ? 8 : (mode == .full ? 6 : 5))
     }
 }

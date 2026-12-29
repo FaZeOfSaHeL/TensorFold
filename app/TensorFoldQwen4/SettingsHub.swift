@@ -148,7 +148,7 @@ private struct PersonalView: View {
             }
             Section {
                 Toggle("Notizen einbeziehen", isOn: $engine.preferences.useNotes)
-                Toggle("Auch ähnliche Aussagen finden", isOn: Binding(get: { engine.preferences.useSimilarity ?? false }, set: { engine.preferences.useSimilarity = $0 }))
+                Toggle("Semantisches Gedächtnis für persönliche Notizen", isOn: Binding(get: { engine.preferences.useSimilarity ?? true }, set: { engine.preferences.useSimilarity = $0 }))
                     .disabled(!engine.preferences.useNotes)
                 TextField("Was soll ich mir merken?", text: $draft, axis: .vertical).lineLimit(2...5)
                 if let project = engine.activeProject {
@@ -315,7 +315,7 @@ private struct ModelComparisonView: View {
 private struct VersionView: View {
     @State private var result = ""
     @State private var available: URL?
-    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 24
+    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 26
     private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9.4"
     private let root = "https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/"
     var body: some View {

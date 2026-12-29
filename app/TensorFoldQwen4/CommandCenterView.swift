@@ -75,6 +75,7 @@ struct CommandCenterView: View {
                 example("/merke ", "Eine persönliche Notiz speichern")
                 example("/erinnere 10m ", "Erinnerung planen, auch mit h oder d")
                 example("/web ", "Einmalige Websuche mit Vorschau")
+                example("/deep ", "Deep Research mit Vergleich und Belegen")
                 example("/wissen", "Lokale Wissenssammlung")
                 example("/python ", "Python-Code lokal prüfen und ausführen")
                 example("/diagramm", "Daten als Diagramm darstellen")
@@ -108,13 +109,23 @@ struct CommandCenterView: View {
                 if hideText { Text("Die Mitteilung enthält nur einen Hinweis. Den Text findest du hier unter „Kurzbefehle“, bis du ihn entfernst.").font(.footnote) }
                 Button("Erinnerung einrichten") { schedule(reminder.delay, reminder.body) }.disabled(saving)
             } else { Text("Beispiel für eine Erinnerung in zehn Minuten\n/erinnere 10m Pause machen\n\nBis zu 30 Tage und 250 Zeichen.") }
-        } else if cmd.name == "/web" {
+        } else if cmd.name == "/web" || cmd.name == "/deep" {
+            let deep = cmd.name == "/deep"
+            if deep {
+                Text("Deep Research").font(.headline)
+                if let plan = try? DeepResearch.plan(cmd.argument) {
+                    ForEach(plan, id: \.self) { query in Text(verbatim: query).font(.footnote).textSelection(.enabled) }
+                }
+                Text("Eine zusätzliche Suche prüft Lücken mit Begriffen aus deiner Anfrage. Bis zu acht öffentliche HTTPS-Seiten werden gelesen. Nur die öffentliche Frage gehört hierhin.").font(.footnote)
+            } else {
             Text(cmd.argument)
             Text("Nur die oben gezeigten Suchbegriffe gehen an FreeSerp. Direkte HTTPS-Links öffnet die App selbst. Der bisherige Webmodus bleibt erhalten.").font(.footnote)
-            Button("Einmal online suchen") {
+            }
+            Button(deep ? "Recherche starten" : "Einmal online suchen") {
                 do {
-                    _ = try FoldSearch.parts(cmd.argument)
-                    engine.sendPrompt(cmd.argument, voice: voice, queuedSearch: .web, forceSearch: true)
+                    let mode: SearchMode = deep ? .deep : .web
+                    _ = try FoldSearch.parts(cmd.argument, mode: mode)
+                    engine.sendPrompt(cmd.argument, voice: voice, queuedSearch: mode, forceSearch: true)
                     if engine.isGenerating { clearCommand(); dismiss() }
                 } catch { result = error.localizedDescription }
             }.disabled(engine.isGenerating || !engine.canChat || engine.isRemoteMode || cmd.argument.isEmpty)

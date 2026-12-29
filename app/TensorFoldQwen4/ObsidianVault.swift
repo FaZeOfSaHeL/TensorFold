@@ -120,7 +120,7 @@ struct ObsidianVault: Sendable {
 
     /// Automatic retrieval indexes only complete, bounded notes. The manual
     /// preview continues to use its much smaller, visibly truncated excerpt.
-    fileprivate func read(_ path: String, limit: Int, preview: Bool) throws -> String {
+    func read(_ path: String, limit: Int, preview: Bool) throws -> String {
         try Task.checkCancellation()
         let parts = try components(path, allowRaw: !preview)
         let file = try folder.checked(parts, directory: false)
@@ -227,7 +227,7 @@ struct ObsidianVault: Sendable {
     /// Use the vault's display name and a relative Markdown path. Never expose
     /// the device's absolute path, note content or an embedded link to the URI.
     func openURL(_ path: String) -> URL? {
-        guard let parts = try? components(path), (try? folder.checked(parts, directory: false)) != nil else { return nil }
+        guard let parts = try? components(path, allowRaw: true), (try? folder.checked(parts, directory: false)) != nil else { return nil }
         // A filesystem URL can expose a decomposed name, e.g. A + combining
         // diaeresis. Normalize only the URI, after validating the original file.
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
@@ -239,18 +239,138 @@ struct ObsidianVault: Sendable {
     }
 }
 
+extension ObsidianVault {
+    /// Compare before append within one coordinated transaction. Retain the
+    /// exact descriptors until the last flush so rollback never uses aliases.
+    func applyWiki(_ plan: WikiPlan) throws {
+        if plan.edits.isEmpty { return }
+        guard !plan.inputs.isEmpty, plan.edits.count <= 27,
+              Set(plan.edits.map(\.path)).count == plan.edits.count else { throw Issue.invalid }
+        let root = try folder.checked([], directory: true)
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var problem: NSError?
+        var outcome: Result<Void, Error>?
+        coordinator.coordinate(writingItemAt: root, options: [], error: &problem) { scope in
+            outcome = Result {
+                guard scope.resolvingSymlinksInPath().standardizedFileURL.path ==
+                        root.resolvingSymlinksInPath().standardizedFileURL.path else { throw Issue.path }
+                func checkedData(_ handle: FileHandle) throws -> Data {
+                    var info = stat()
+                    guard fstat(handle.fileDescriptor, &info) == 0,
+                          (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+                          info.st_nlink == 1, info.st_size <= WikiMaintenance.fileLimit else { throw Issue.invalid }
+                    try handle.seek(toOffset: 0)
+                    var body = Data()
+                    while body.count <= WikiMaintenance.fileLimit {
+                        guard let chunk = try handle.read(upToCount: 65536), !chunk.isEmpty else { break }
+                        body.append(chunk)
+                    }
+                    guard body.count == info.st_size else { throw Issue.write }
+                    return body
+                }
+                func verify(_ data: Data, _ expected: String) throws {
+                    let content = data.starts(with: [0xef,0xbb,0xbf]) ? Data(data.dropFirst(3)) : data
+                    guard content == Data(expected.utf8) else { throw Issue.write }
+                }
+                for (path, expected) in plan.inputs {
+                    try Task.checkCancellation()
+                    guard WikiMaintenance.input(path) else { throw Issue.invalid }
+                    let handle = try self.note(self.components(path, allowRaw: true), create: false)
+                    defer { try? handle.close() }
+                    try verify(checkedData(handle), expected)
+                }
+                for edit in plan.edits {
+                    let parts = try self.components(edit.path)
+                    let source = parts.count == 3 && parts[0] == "Wiki" && parts[1] == "sources" &&
+                        parts[2].hasPrefix("Source - ") && parts[2].contains(" - TF ") && edit.previous == nil
+                    guard source || WikiMaintenance.hubs.contains(edit.path), !edit.addition.isEmpty,
+                          edit.addition.utf8.count + (edit.previous?.utf8.count ?? 0) <= WikiMaintenance.fileLimit - 3 else { throw Issue.invalid }
+                }
+                for route in [[], ["Wiki"]] as [[String]] {
+                    let parent = try self.directory(route)
+                    defer { try? parent.close() }
+                    let name = route.isEmpty ? "Wiki" : "sources"
+                    let made = name.withCString { mkdirat(parent.fileDescriptor, $0, mode_t(0o700)) }
+                    guard made == 0 || errno == EEXIST else { throw Issue.write }
+                }
+                struct Target {
+                    let folder: FileHandle
+                    let name: String
+                    let handle: FileHandle
+                    let old: Data
+                    let created: Bool
+                    let delta: Data
+                }
+                var targets = [Target]()
+                defer { for item in targets { try? item.handle.close(); try? item.folder.close() } }
+                do {
+                    for edit in plan.edits {
+                        try Task.checkCancellation()
+                        let parts = try self.components(edit.path)
+                        let name = parts.last!
+                        let parent = try self.directory(Array(parts.dropLast()))
+                        if edit.previous != nil { _ = try self.folder.checked(parts, directory: false) }
+                        let flags = O_RDWR | O_APPEND | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC
+                        let fd = name.withCString { leaf -> Int32 in
+                            if edit.previous == nil {
+                                return Darwin.openat(parent.fileDescriptor, leaf, flags | O_CREAT | O_EXCL, mode_t(0o600))
+                            }
+                            return Darwin.openat(parent.fileDescriptor, leaf, flags)
+                        }
+                        guard fd >= 0 else { throw Issue.write }
+                        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                        let bytes = try checkedData(handle)
+                        if let previous = edit.previous { try verify(bytes, previous) }
+                        targets.append(Target(folder: parent, name: name, handle: handle, old: bytes,
+                                              created: edit.previous == nil, delta: Data(edit.addition.utf8)))
+                    }
+                    for item in targets {
+                        try Task.checkCancellation()
+                        guard try checkedData(item.handle) == item.old else { throw Issue.write }
+                        try item.handle.write(contentsOf: item.delta)
+                        try item.handle.synchronize()
+                        guard try checkedData(item.handle) == item.old + item.delta else { throw Issue.write }
+                    }
+                } catch {
+                    for item in targets.reversed() {
+                        guard let now = try? checkedData(item.handle), now.starts(with: item.old),
+                              item.delta.starts(with: now.dropFirst(item.old.count)) else { continue }
+                        if item.created {
+                            var ref = stat(), found = stat()
+                            if fstat(item.handle.fileDescriptor, &ref) == 0,
+                               item.name.withCString({ fstatat(item.folder.fileDescriptor, $0, &found, AT_SYMLINK_NOFOLLOW) }) == 0,
+                               found.st_dev == ref.st_dev && found.st_ino == ref.st_ino {
+                                _ = item.name.withCString { unlinkat(item.folder.fileDescriptor, $0, 0) }
+                            }
+                        } else if now.count > item.old.count {
+                            try? item.handle.truncate(atOffset: UInt64(item.old.count))
+                            try? item.handle.synchronize()
+                        }
+                    }
+                    throw error
+                }
+            }
+        }
+        if let problem { throw problem }
+        guard let outcome else { throw Issue.write }
+        try outcome.get()
+    }
+}
+
 /// Session-only retrieval. Every search enumerates the currently granted tree.
 /// The cache speeds up unchanged notes, never decides which notes still exist.
 actor ObsidianIndex {
     struct Hit: Sendable {
         let path: String
         let text: String
+        let semantic: Bool
     }
 
     struct ResultPage: Sendable {
         let hits: [Hit]
         let count: Int
         let skipped: Int
+        let vectors: Bool
     }
 
     private struct Stamp: Equatable, Sendable {
@@ -285,11 +405,14 @@ actor ObsidianIndex {
     private struct Chunk: Sendable {
         let text: String
         let terms: String
+        let embedding: [Float]?
     }
 
     private struct Entry: Sendable {
         let stamp: Stamp
         let title: String
+        let semantic: Bool
+        let heading: [Float]?
         let chunks: [Chunk]
         let cost: Int
     }
@@ -298,6 +421,7 @@ actor ObsidianIndex {
         let path: String
         let text: String
         let score: Int
+        let semantic: Bool
     }
 
     private struct Snapshot: Sendable {
@@ -320,7 +444,7 @@ actor ObsidianIndex {
         vaultID = nil
     }
 
-    func search(folder: DeviceFolder, query: String, budget: Int) async throws -> ResultPage {
+    func search(folder: DeviceFolder, query: String, budget: Int, semantic: Bool = false) async throws -> ResultPage {
         try Task.checkCancellation()
         if vaultID != folder.id { clear() }
         pending?.cancel()
@@ -329,7 +453,7 @@ actor ObsidianIndex {
         vaultID = folder.id
         let previous = cache
         let worker = Task.detached(priority: .utility) {
-            try Self.scan(folder: folder, query: query, budget: budget, previous: previous)
+            try Self.scan(folder: folder, query: query, budget: budget, semantic: semantic, previous: previous)
         }
         pending = worker
         defer { if epoch == token { pending = nil } }
@@ -342,13 +466,15 @@ actor ObsidianIndex {
         return snapshot.page
     }
 
-    private static func scan(folder: DeviceFolder, query: String, budget: Int,
+    private static func scan(folder: DeviceFolder, query: String, budget: Int, semantic: Bool,
                              previous: [String: Entry]) throws -> Snapshot {
         let vault = ObsidianVault(folder: folder)
         let base = try folder.checked([], directory: true)
         let baseParts = base.standardizedFileURL.pathComponents
         let canonicalBase = base.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         let words = searchWords(query)
+        let model = semantic ? SemanticMemory.shared : nil
+        let question = words.isEmpty ? nil : model?.embed(query)
         var skipped = 0
         var count = 0
         var storage = 0
@@ -417,12 +543,12 @@ actor ObsidianIndex {
                     }
                     let stamp = try Stamp(file)
                     let entry: Entry
-                    if let cached = previous[path], cached.stamp == stamp {
+                    if let cached = previous[path], cached.stamp == stamp, cached.semantic == (model != nil) {
                         entry = cached
                     } else {
                         let source = try vault.read(path, limit: noteLimit, preview: false)
                         guard try Stamp(file) == stamp else { skipped += 1; return }
-                        entry = try index(source, path: path, stamp: stamp)
+                        entry = try index(source, path: path, stamp: stamp, model: model)
                     }
                     count += 1
                     if next.count < 8_192 && entry.cost <= cacheLimit - storage {
@@ -430,7 +556,7 @@ actor ObsidianIndex {
                         next[path] = entry
                     }
                     guard budget > 0, !words.isEmpty,
-                          let found = try best(entry, path: path, words: words) else { return }
+                          let found = try best(entry, path: path, words: words, question: question) else { return }
                     top.append(found)
                     top.sort { a, b in a.score == b.score ? a.path < b.path : a.score > b.score }
                     if top.count > 4 { top.removeLast() }
@@ -446,13 +572,14 @@ actor ObsidianIndex {
         var left = max(0, budget)
         var hits = [Hit]()
         for (i, pick) in top.enumerated() where left > 0 {
+            if pick.semantic && hits.filter({ $0.semantic }).count >= 2 { continue }
             let size = min(left, max(240, left / (top.count - i)))
             let text = excerpt(pick.text, size: size, words: words)
             guard !text.isEmpty else { continue }
-            hits.append(Hit(path: pick.path, text: text))
+            hits.append(Hit(path: pick.path, text: text, semantic: pick.semantic))
             left -= text.count
         }
-        return Snapshot(page: ResultPage(hits: hits, count: count, skipped: skipped), cache: next)
+        return Snapshot(page: ResultPage(hits: hits, count: count, skipped: skipped, vectors: model != nil), cache: next)
     }
 
     private static let ignored: Set<String> = Set("""
@@ -497,7 +624,7 @@ actor ObsidianIndex {
     private static let unsafeLine = try? NSRegularExpression(
         pattern: #"(?i)<\||\|>|</?(?:tool_call|tool_response|system|assistant|function|parameter)\b|^\s*(?:system|developer|assistant)\s*:|\b(?:ignore|disregard|forget|ignoriere|vergiss)\b.{0,80}\b(?:instructions?|prompt|rules?|anweisungen|regeln)\b"#)
 
-    private static func index(_ source: String, path: String, stamp: Stamp) throws -> Entry {
+    private static func index(_ source: String, path: String, stamp: Stamp, model: SemanticMemory?) throws -> Entry {
         var chunks = [Chunk]()
         let leaf = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         var title = " " + normalized(leaf) + " "
@@ -509,7 +636,9 @@ actor ObsidianIndex {
             guard !text.isEmpty else { return }
             let terms = " " + normalized(text) + " "
             cost += 160 + text.utf8.count + terms.utf8.count
-            chunks.append(Chunk(text: text, terms: terms))
+            let embedding = model?.embed(text)
+            if embedding != nil { cost += 1056 }
+            chunks.append(Chunk(text: text, terms: terms, embedding: embedding))
         }
         // Drop obvious role/tool markup and instruction overrides. Excerpts
         // remain untrusted data; callers must keep tools off for grounded turns.
@@ -556,10 +685,11 @@ actor ObsidianIndex {
         }
         push()
         guard !chunks.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        return Entry(stamp: stamp, title: title, chunks: chunks, cost: cost + title.utf8.count)
+        return Entry(stamp: stamp, title: title, semantic: model != nil, heading: model?.embed(leaf),
+                     chunks: chunks, cost: cost + title.utf8.count + (model == nil ? 0 : 1056))
     }
 
-    private static func best(_ entry: Entry, path: String, words: [String]) throws -> Candidate? {
+    private static func best(_ entry: Entry, path: String, words: [String], question: [Float]?) throws -> Candidate? {
         let lower = path.lowercased()
         let meta = ["agents.md", "schema.md", "wiki/index.md", "wiki/log.md", "wiki/overview.md"]
         let isMeta = meta.contains(lower)
@@ -575,6 +705,7 @@ actor ObsidianIndex {
         let titleMatches = Set(words.filter { entry.title.contains(" " + $0 + " ") })
         let phrase = " " + words.joined(separator: " ") + " "
         var best: Candidate?
+        let heading = SemanticMemory.cosine(question, entry.heading)
         for chunk in entry.chunks {
             try Task.checkCancellation()
             var matched = titleMatches.count
@@ -583,11 +714,13 @@ actor ObsidianIndex {
                 if !titleMatches.contains(word) { matched += 1 }
                 score += 5
             }
-            guard matched > 0 else { continue }
+            let similarity = max(heading * 0.94, SemanticMemory.cosine(question, chunk.embedding))
+            guard matched > 0 || similarity >= SemanticMemory.minimum else { continue }
             score += matched * 32 + priority
+            if similarity >= SemanticMemory.minimum { score += Int(similarity * 48) }
             if words.count > 1 && chunk.terms.contains(phrase) { score += 6 }
             if score > (best?.score ?? 0) {
-                best = Candidate(path: path, text: chunk.text, score: score)
+                best = Candidate(path: path, text: chunk.text, score: score, semantic: matched == 0)
             }
         }
         return best

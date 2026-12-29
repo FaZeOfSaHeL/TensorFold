@@ -23,9 +23,11 @@ private struct ShelfHit: Identifiable, Sendable {
     let score: Int
     var id: UUID { item.id }
 
-    static func find(_ items: [ShelfItem], query: String, project: String?) -> [ShelfHit] {
+    static func find(_ items: [ShelfItem], query: String, project: String?, semantic: Bool) -> [ShelfHit] {
         let terms = query.prefix(180).split(whereSeparator: { $0.isWhitespace }).prefix(10).map(String.init)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let model = semantic && !terms.isEmpty ? SemanticMemory.shared : nil
+        let question = model?.embed(query)
         return items.compactMap { item -> ShelfHit? in
             guard !Task.isCancelled, project == nil || project == (item.project ?? "") else { return nil }
             var score = 0
@@ -33,10 +35,15 @@ private struct ShelfHit: Identifiable, Sendable {
             for term in terms {
                 let inTitle = item.label.range(of: term, options: options) != nil
                 let match = item.text.range(of: term, options: options)
-                guard inTitle || match != nil else { return nil }
+                if !inTitle && match == nil { continue }
                 score += inTitle ? 2 : 1
                 if focus == nil { focus = match?.lowerBound }
             }
+            if let question, let model {
+                let match = SemanticMemory.cosine(question, model.embed(item.title + " " + item.text))
+                if match >= SemanticMemory.minimum { score += Int(match * 5) }
+            }
+            guard terms.isEmpty || score > 0 else { return nil }
             let start = item.text.index(focus ?? item.text.startIndex, offsetBy: -180,
                                         limitedBy: item.text.startIndex) ?? item.text.startIndex
             let end = item.text.index(start, offsetBy: 850, limitedBy: item.text.endIndex) ?? item.text.endIndex
@@ -336,11 +343,11 @@ struct KnowledgeShelfView: View {
         }
         .task(id: Search(query: query, project: project, revision: revision)) {
             selection.removeAll()
-            let input = items, words = query, filter = project
+            let input = items, words = query, filter = project, similarity = engine.preferences.useSimilarity != false
             if !words.isEmpty { try? await Task.sleep(nanoseconds: 160_000_000) }
             guard !Task.isCancelled else { return }
             let result = await Task.detached(priority: .userInitiated) {
-                ShelfHit.find(input, query: words, project: filter)
+                ShelfHit.find(input, query: words, project: filter, semantic: similarity)
             }.value
             guard !Task.isCancelled else { return }
             hits = result

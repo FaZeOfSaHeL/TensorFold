@@ -1543,6 +1543,8 @@ private struct ChatMessageRow: View {
     @EnvironmentObject var voice: VoiceManager
     @AppStorage("tf.showStats") private var showStats = false
     @State private var copied = false
+    @Environment(\.openURL) private var openSource
+    @State private var failedSource = false
     @State private var exportReply = false
     let msg: ChatMessage
 
@@ -1600,16 +1602,44 @@ private struct ChatMessageRow: View {
         .padding(.leading, user ? 24 : 0)
     }
 
+    private var report: String {
+        let hits = msg.toolRecords.filter { $0.name == "web_search" }
+        guard !hits.isEmpty else { return msg.content }
+        let info = msg.toolRecords.first { $0.name == "research" }?.argumentsSummary ?? "Webrecherche"
+        let list = hits.enumerated().compactMap { i, record -> String? in
+            guard let url = FoldSearch.address(record.argumentsSummary) else { return nil }
+            let title = String(record.output.split(separator: "\n").first ?? "")
+                .replacingOccurrences(of: "[[", with: "［［").replacingOccurrences(of: "<", with: "‹")
+            return "\(i + 1). \(title)\n   <\(url.absoluteString)>"
+        }
+        let notes = msg.toolRecords.filter { $0.name == "obsidian" }.flatMap { $0.output.split(separator: "\n") }
+        let local = notes.enumerated().map { "[N\($0.offset + 1)] \($0.element)" }.joined(separator: "\n")
+        return msg.content + "\n\n## Quellen\n\n" + info + "\n\n" + list.joined(separator: "\n")
+            + (local.isEmpty ? "" : "\n\n## Lokale Belege\n\n" + local)
+    }
+
     @ViewBuilder private var tools: some View {
         if msg.toolRecords.contains(where: { $0.name == "web_search" }) {
             SourceCards(records: msg.toolRecords)
+            if let info = msg.toolRecords.first(where: { $0.name == "research" }) {
+                Text(verbatim: info.argumentsSummary).font(.caption).foregroundStyle(.secondary)
+                if info.isError { Text(verbatim: info.output).font(.caption).foregroundStyle(.orange) }
+                if !waiting && !msg.content.isEmpty {
+                    ShareLink(item: report) { Label("Bericht mit Belegen teilen", systemImage: "square.and.arrow.up").font(.caption.bold()) }
+                }
+            }
         }
         ForEach(msg.toolRecords.filter { $0.name == "obsidian" }) { rec in
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: rec.argumentsSummary).font(.footnote)
+                    if failedSource { Text("Quelle nicht mehr verfügbar. Prüfe die Freigabe und den Vault-Namen.").font(.caption).foregroundStyle(.orange) }
                     ForEach(Array(rec.output.split(separator: "\n").enumerated()), id: \.offset) { i, path in
-                        Text(verbatim: "[N\(i + 1)] \(path)").font(.caption).textSelection(.enabled)
+                        Button {
+                            guard engine.isUnlocked, !engine.isTemporary, engine.deviceAccess.mode != .off,
+                                  let url = engine.obsidian.sourceURL(String(path)) else { failedSource = true; return }
+                            openSource(url) { ok in failedSource = !ok }
+                        } label: { Text(verbatim: "[N\(i + 1)] \(path)").font(.caption).multilineTextAlignment(.leading) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             } label: {
@@ -1618,7 +1648,7 @@ private struct ChatMessageRow: View {
                     .font(.caption.bold()).foregroundStyle(rec.isError ? Color.orange : Color.purple)
             }
         }
-        ForEach(msg.toolRecords.filter { $0.name != "web_search" && $0.name != "obsidian" }) { rec in
+        ForEach(msg.toolRecords.filter { $0.name != "web_search" && $0.name != "obsidian" && $0.name != "research" }) { rec in
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Eingabe: \(rec.argumentsSummary)").foregroundStyle(.secondary)
@@ -1662,7 +1692,7 @@ private struct ChatMessageRow: View {
                 .accessibilityLabel("Antwort in Obsidian speichern")
                 .sheet(isPresented: $exportReply) {
                     NavigationStack {
-                        ObsidianView(reply: msg.content)
+                        ObsidianView(reply: report)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
                                     Button("Schließen") { exportReply = false }
@@ -1801,11 +1831,11 @@ private struct SearchControls: View {
 
     private var name: String {
         if engine.isRemoteMode { return "PC" }
-        return engine.searchMode == .full ? "Voll" : engine.searchMode.rawValue
+        return engine.searchMode == .deep ? "Deep" : (engine.searchMode == .full ? "Voll" : engine.searchMode.rawValue)
     }
 
     private var permissionText: String {
-        let detail = pending == .full
+        let detail = pending == .deep ? "Deep Research sucht in mehreren Schritten mit Begriffen deiner Frage. Es öffnet bis zu acht öffentliche Seiten und vergleicht Belege und Gegenargumente. Die Seiten sehen deine IP-Adresse." : pending == .full
             ? "Vollzugriff durchsucht das öffentliche Web und öffnet bis zu sechs HTTPS-Quellen pro Anfrage. Bei der Suche erhalten die Zielseiten deine IP-Adresse."
             : (pending == .auto ? "Auto sucht bei passenden Stichwörtern und direkten Links." : "Web sucht bei allgemeinen Textfragen und öffnet direkte HTTPS-Links.")
         return detail + "\n\nSuchtexte gehen an FreeSerp, auch bei Diktat, Wiederholungen und eingereihten Nachrichten. Direkte Links gehen an die jeweilige Seite. Anhänge und der Chatverlauf werden nicht mitgesendet. Bitte keine vertraulichen Angaben eingeben. Gilt bis zum Umschalten oder Neustart."

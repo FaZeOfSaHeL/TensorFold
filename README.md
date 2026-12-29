@@ -1,20 +1,21 @@
-# TensorFold 0.9.4 · Build 25
-
-[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.9.4-Build25-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52440180394)
-
-SHA-256 `ff168cec4bc4ac1dbfa5bc3bdc8112310237142178dccec26e073d42dae0f0e8`
-
-Sichere deine Daten vor dem Aktualisieren. Speichere die IPA direkt und öffne sie in ESign. Behalte für ein Update die bisherige Bundle-ID und dasselbe passende Signierprofil bei. Lösche die vorhandene App vorher nicht. Die IPA enthält kein Modell.
+# TensorFold 1.0.0 · Build 26
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
-## Automatisches Obsidian-Wissen in Build 25
+## Gedächtnis, Deep Research und Wiki-Pflege
+
+- Unter **Globus → Obsidian** merkt sich die App freigegebene Ordner. Das semantische Gedächtnis verbindet Worttreffer mit lokal berechneten Vektoren. Auch persönliche Notizen und die manuelle Wissensablage unterstützen die Bedeutungssuche. Prüfe bei mehrdeutigen Treffern den verlinkten Beleg. Für die Textgenerierung brauchst du weiterhin ein Chatmodell.
+- Für eine einzelne Recherche gib `/deep Frage` ein. Im Globusmenü bleibt **Deep Research** bis zum Umschalten oder Neustart aktiv. Die Recherche erstellt Suchvarianten aus deiner öffentlichen Anfrage, prüft Lücken und liest bis zu acht HTTPS-Seiten. Treffer ohne lesbaren Seitentext sind gekennzeichnet. Die Quellen stehen am Bericht. Der mobile PC-Modus und temporäre Chats bleiben offline. Nur bei ausdrücklicher Auswahl vergleicht das lokale Modell die Ergebnisse auch mit Obsidian.
+- **Wiki-Pflege** prüft beim lokalen Abruf und beim Öffnen Links, mögliche Widersprüche, Quellen und neue oder geänderte Dateien in Raw (Markdown, TXT), TensorFold und Output (Markdown). Jede Freigabe beginnt mit einer Vorschau. Die optionale automatische Übernahme gilt nur für den gewählten Vault. Neue Quellen erhalten eine gekennzeichnete, ungeprüfte Textauswahl unter Wiki/sources und Ergänzungen in index.md, overview.md und log.md. Manuell belegte Quellen werden übersprungen. Textvergleiche sind Hinweise. Die Prüfung umfasst pro Durchlauf bis zu 8.192 Dateien mit insgesamt 32 MiB, höchstens 2 MiB pro Datei und 24 Eingänge zum Eintragen. Originaldateien bleiben erhalten. Bei gemeinsamem Speicher empfiehlt sich die automatische Übernahme auf einem Gerät. Synchronisierung und Sicherung des Vaults erfolgen separat.
+- Das eingebettete Modell basiert auf [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) von MinishLab. Das Buildskript `scripts/pack_memory.py` prüft die beiden Originaldateien, nutzt ein normalisiertes Vokabular und quantisiert die Vektoren auf vier Bit. Bei einem manuellen Build Memory.vec zusammen mit [Memory-LICENSE.txt](scripts/Memory-LICENSE.txt) vor dem Signieren in das App-Bundle kopieren.
+
+## Automatisches Obsidian-Wissen
 
 1. Öffne im normalen Chat den Globus, dann „Obsidian“ und „Vault als Wissen hinzufügen“. Wähle den Hauptordner in Dateien. Weitere Vaults kannst du einzeln hinzufügen.
 2. Lass „Automatisch als Wissen nutzen“ aktiv. Die Ordnerauswahl bleibt nach dem Neustart gespeichert. „Bestand prüfen“ zeigt, wie viele lokale Dateien verfügbar sind. Lade fehlende Cloud-Dateien in der Dateien-App herunter.
 3. Stelle deine Frage mit passenden Begriffen im lokalen Chat. Wähle „Offline“, wenn die Frage aktuell klingende Wörter enthält und du keine Websuche möchtest. Öffne „Obsidian“ an der Antwort, um die verwendeten Pfade zu sehen.
 
-TensorFold erfasst Markdown und Textdateien unter Raw. Bei jeder lokalen Anfrage aktualisiert es die Suche anhand geänderter Dateien. Passende Ausschnitte werden als Quellen behandelt. Der Index bleibt im Arbeitsspeicher. Lokale Chatverläufe enthalten die Quellpfade und die Antwort kann private Informationen zitieren. Temporäre Chats, PC-Modus und Webrecherchen erhalten keine automatischen Notizauszüge. Eine Synchronisierung der beiden Vaults erfolgt separat.
+TensorFold erfasst Markdown und Textdateien unter Raw. Bei jeder lokalen Anfrage aktualisiert es die Suche anhand geänderter Dateien. Passende Ausschnitte werden als Quellen behandelt. Der Index bleibt im Arbeitsspeicher. Lokale Chatverläufe enthalten die Quellpfade und die Antwort kann private Informationen zitieren. Temporäre Chats, PC-Modus und gewöhnliche Webrecherchen erhalten keine automatischen Notizauszüge. Eine Synchronisierung der beiden Vaults erfolgt separat.
 
 „Entfernen“ vergisst eine Ordnerfreigabe. Die Notizen bleiben erhalten.
 

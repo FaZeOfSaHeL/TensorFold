@@ -1,0 +1,71 @@
+import Foundation
+
+func runMemoryTests() async throws {
+    let model = try SemanticMemory(contentsOf: URL(fileURLWithPath: "Memory.vec"))
+    let example = "In der Klinik behandelt mich ein Arzt."
+    let question = model.embed("Krankenhaus")
+    precondition(SemanticMemory.cosine(question, model.embed(example)) >= SemanticMemory.minimum)
+    precondition(SemanticMemory.cosine(question, model.embed("Die Batterie vom Smartphone laden.")) < 0.25)
+    precondition(model.embed("Was kannst du?") == nil)
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("tf-memory-" + UUID().uuidString)
+    defer { try? fm.removeItem(at: root) }
+    func write(_ path: String, _ text: String) throws {
+        let url = root.appendingPathComponent(path)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url, options: .atomic)
+    }
+    let folder = DeviceFolder(root: root)
+    let input = "Raw/Beispiel #1.txt"
+    try write(input, example)
+    try write("Wiki/concepts/Plan.md", "Start Projekt: Montag\n[[Fehlend]]")
+    try write("Wiki/concepts/Info.md", "Start Projekt: Dienstag")
+    try write("Wiki/index.md", "# Bestand\n")
+    try write("Wiki/log.md", "# Chronik\n")
+    let index = ObsidianIndex()
+    let literal = try await index.search(folder: folder, query: "Krankenhaus", budget: 200)
+    precondition(literal.hits.isEmpty)
+    let semantic = try await index.search(folder: folder, query: "Krankenhaus", budget: 200, semantic: true)
+    precondition(semantic.vectors && semantic.hits.first?.path == input && semantic.hits.first?.semantic == true)
+    let plan = try WikiMaintenance.scan(folder)
+    let vault = ObsidianVault(folder: folder)
+    precondition(plan.pending == 1 && plan.edits.count == 4 && plan.inputs[input] == example)
+    precondition(plan.issues.contains { $0.contains("Widerspruch") } && plan.issues.contains { $0.contains("Offener Link") })
+    let original = try Data(contentsOf: root.appendingPathComponent(input))
+    // A changed hub must not be overwritten. Previously created files must roll back.
+    try write("Wiki/log.md", "# Chronik\nNutzertext")
+    precondition((try? vault.applyWiki(plan)) == nil)
+    let conflict = try WikiMaintenance.scan(folder)
+    precondition(conflict.edits.count == 4)
+    try vault.applyWiki(conflict)
+    let after = try WikiMaintenance.scan(folder)
+    let data = try Data(contentsOf: root.appendingPathComponent(input))
+    let existing = try vault.read("Wiki/log.md")
+    precondition(original == data && existing.hasPrefix("# Chronik\nNutzertext") && after.edits.isEmpty)
+    precondition((try? vault.applyWiki(conflict)) == nil)
+    try write(input, "Die Quelle hat sich geändert.")
+    let revision = try WikiMaintenance.scan(folder)
+    precondition(revision.pending == 1 && revision.edits.first?.path != conflict.edits.first?.path)
+    try write(input, "Änderung nach Vorschau")
+    precondition((try? vault.applyWiki(revision)) == nil)
+    let latest = try WikiMaintenance.scan(folder)
+    try vault.applyWiki(latest)
+    let stable = try WikiMaintenance.scan(folder)
+    precondition(stable.edits.isEmpty)
+    let risky = WikiPlan(edits: [.init(path: "Raw/Beispiel #1.txt", previous: nil, addition: "no")], inputs: [input: "Änderung nach Vorschau"])
+    precondition((try? vault.applyWiki(risky)) == nil)
+
+    let queries = try DeepResearch.plan("Batterie und Elektroauto")
+    precondition(queries.count == 3 && queries[0] == "Batterie und Elektroauto")
+    precondition(SearchMode.deep.wants("Welche Funktionen hat Linux?"))
+    precondition(!SearchMode.deep.wants("Was kannst du alles?"))
+    precondition((try? DeepResearch.plan("a@example.com")) == nil)
+    let direct = try DeepResearch.plan("https://example.org/a")
+    precondition(direct.count == 1)
+    let text = String(repeating: "Navigation ", count: 600) + "Beleg zu Batterietechnik."
+    precondition(DeepResearch.excerpt(text, topic: "Batterietechnik").contains("Batterietechnik"))
+    let sample = SearchHit(title: "untrusted", url: URL(string: "https://example.org/")!, snippet: "NEVERSEND")
+    let more = try DeepResearch.followUp("Batterie", hits: [sample])
+    precondition(more != nil && more?.contains("NEVERSEND") == false)
+    print("MEMORY_WIKI_RESEARCH_TESTS_OK")
+}

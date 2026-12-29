@@ -34,8 +34,17 @@ struct PersonalSettings: Codable {
 
     func related(_ query: String, project: String?) -> Set<UUID> {
         #if os(iOS)
-        guard useNotes, useSimilarity == true, !notes.isEmpty, query.count >= 8 else { return [] }
+        guard useNotes, useSimilarity != false, !notes.isEmpty, query.count >= 3 else { return [] }
         let question = String(query.prefix(350))
+        if let memory = SemanticMemory.shared, let vector = memory.embed(question) {
+            var ranked = [(UUID, Float)]()
+            for item in notes where !item.permanent && (item.project == nil || item.project == project) {
+                guard !Task.isCancelled else { return [] }
+                let score = SemanticMemory.cosine(vector, memory.embed(item.text))
+                if score >= SemanticMemory.minimum { ranked.append((item.id, score)) }
+            }
+            return Set(ranked.sorted { $0.1 > $1.1 }.prefix(8).map { $0.0 })
+        }
         let language = NLLanguageRecognizer.dominantLanguage(for: question) ?? .german
         guard let embedding = NLEmbedding.sentenceEmbedding(for: language) else { return [] }
         var result = Set<UUID>()

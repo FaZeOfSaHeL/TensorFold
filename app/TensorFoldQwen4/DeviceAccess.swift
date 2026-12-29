@@ -109,7 +109,7 @@ struct DeviceFolder: Identifiable, Sendable {
         return url
     }
 
-    func contents(_ components: [String]) throws -> Page {
+    func contents(_ components: [String], limit: Int = 500) throws -> Page {
         let url = try checked(components, directory: true)
         var readError: Error?
         guard let iterator = FileManager.default.enumerator(
@@ -121,7 +121,7 @@ struct DeviceFolder: Identifiable, Sendable {
         var page = Page()
         for case let file as URL in iterator {
             try Task.checkCancellation()
-            guard page.entries.count + page.skipped < 500 else { page.truncated = true; break }
+            guard page.entries.count + page.skipped < max(1, min(8192, limit)) else { page.truncated = true; break }
             guard let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey,
                                                                   .isSymbolicLinkKey, .isAliasFileKey, .isPackageKey]),
                   values.isDirectory == true || values.isRegularFile == true,
