@@ -31,6 +31,8 @@ func runAssistantTests() throws {
     precondition(active.contains("Orangen") && active.contains("trinken"))
     precondition(!prefs.context("Tee", project: "Büro").contains("Orangen"))
     precondition(!prefs.context("Tee", project: nil).contains("trinken"))
+    let semantic = prefs.context("Tee", project: "Büro", similar: Set(prefs.notes.map(\.id)))
+    precondition(semantic.contains("trinken") && !semantic.contains("Orangen"))
     prefs.useNotes = false
     precondition(!prefs.context("KAFFEE", project: "Obst").contains("trinken"))
     precondition(prefs.outputCap(4096, hot: false, low: true) == 768)

@@ -18,9 +18,15 @@ Ist ein Modell in einer anderen App gespeichert, kann iOS den Zugriff auf dessen
 - Der optionale [PC-Begleiter](pc/README.md) verbindet den Chat nach manueller Kopplung mit einem lokalen Ollama-Modell. Ein freigegebener Textordner ist optional. Der PC-Modus ist beim Start aus.
 - In der Kurzbefehle-App gibt es „Chat öffnen“. Die Aktion kann der Aktionstaste zugeordnet werden, falls iOS sie nach dem Signieren anbietet.
 
+## Temporäre Chats und persönliche Notizen
+
+Im Chatmenü kannst du mit einem geladenen lokalen Modell einen temporären Chat beginnen. Er schreibt keinen Verlauf, keine Entwürfe und keine Chatbilder in den App-Ordner. Beim Wechsel zu einem anderen Chat wird der temporäre Inhalt verworfen. Web, persönliche Notizen, Werkzeuge, PC-Inferenz und Warteschlange bleiben in diesem Modus aus. Von dir geteilte oder kopierte Texte, ursprüngliche Dateien und die gewählte Diktierfunktion liegen außerhalb dieser Verlaufsoption.
+
+Unter **Einstellungen → Assistent und Gedächtnis** kannst du Namen und Anweisungen als Profile speichern. Notizen gehören zu allen Chats oder zum aktiven Projekt. „Immer berücksichtigen“ gibt ihnen Vorrang im begrenzten Kontext. Optional kann iOS neben gemeinsamen Wörtern ähnliche Aussagen berücksichtigen, wenn lokale Spracheinbettungen zur Verfügung stehen. Alte Antworten können weiterhin auf frühere Notizen Bezug nehmen.
+
 ## Chatverlauf
 
-- Mit **Dokumenttext im Chat speichern** lässt sich beim Anhängen der ausgelesene Text für spätere Sitzungen behalten. Die Option ist pro Dokument standardmäßig aus. Das Original wird nicht kopiert. Gekürzter Text bleibt gekürzt.
+- Mit **Auszug im Chat speichern** lässt sich beim Anhängen der ausgelesene Text für spätere Sitzungen behalten. Die Option ist pro Dokument standardmäßig aus. Das Original wird nicht kopiert. Gekürzter Text bleibt gekürzt.
 - Bei aktivierter Option steht der Text in der lokalen Chat-JSON unter Documents/Chats. Der Ordner ist für die iOS-Dateifreigabe freigegeben. Auch ohne Textkopie können Antworten und Zusammenfassungen Inhalte wiedergeben. Der normale Markdown-Export hängt den Quelltext des Dokuments nicht an.
 - Alte Chats bleiben lesbar. Fehlende Dokumenttexte müssen erneut angehängt werden. Ein fehlender Zusammenfassungsstand führt zum erneuten Einlesen des verfügbaren Verlaufs innerhalb des Kontextlimits. Dabei können sich Inhalte wiederholen.
 - Beim erneuten Generieren bleibt die letzte Antwort gespeichert, bis eine neue, nicht leere Antwort vollständig vorliegt. Bei Abbruch oder Fehler wird die vorherige Antwort wieder angezeigt.

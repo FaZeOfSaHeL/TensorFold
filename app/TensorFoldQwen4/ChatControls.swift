@@ -181,7 +181,7 @@ struct MessageActionsView: View {
     @State private var failed = false
 
     var body: some View {
-        if message.role == "user" {
+        if message.role == "user" && !engine.isTemporary {
             Button {
                 text = message.content
                 editing = true

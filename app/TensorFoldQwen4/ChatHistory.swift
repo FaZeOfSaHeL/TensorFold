@@ -143,6 +143,14 @@ struct ChatThread: Identifiable, Codable {
 }
 
 final class ChatStore {
+    private var writeOptions: Data.WritingOptions {
+        #if os(iOS)
+        return [.atomic, .completeFileProtection]
+        #else
+        return .atomic
+        #endif
+    }
+
     private let chatsDir: URL
     let imagesDir: URL
     private let encoder: JSONEncoder
@@ -199,7 +207,7 @@ final class ChatStore {
         try FileManager.default.createDirectory(at: backupsDir, withIntermediateDirectories: true)
         var stored = thread.safeForStorage
         if !manual { stored.draft = nil }
-        try encoder.encode(stored).write(to: backupURL(id: thread.id, manual: manual), options: .atomic)
+        try encoder.encode(stored).write(to: backupURL(id: thread.id, manual: manual), options: writeOptions)
     }
 
     struct Backup: Identifiable {
@@ -280,7 +288,7 @@ final class ChatStore {
         } else if !thread.messages.isEmpty {
             try backup(thread, manual: false)
         }
-        try encoder.encode(thread).write(to: path, options: .atomic)
+        try encoder.encode(thread).write(to: path, options: writeOptions)
     }
 
     // Only operate on image files created for this specific message.
@@ -302,7 +310,7 @@ final class ChatStore {
     func storeImageData(_ data: Data, messageId: UUID) throws -> String {
         try prepare()
         let name = Self.imageName(messageId)
-        try data.write(to: imagesDir.appendingPathComponent(name), options: .atomic)
+        try data.write(to: imagesDir.appendingPathComponent(name), options: writeOptions)
         return name
     }
 }

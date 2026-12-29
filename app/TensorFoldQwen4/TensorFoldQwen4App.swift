@@ -50,7 +50,11 @@ struct TensorFoldQwen4App: App {
             .onAppear { if !protected || scenePhase == .active { unlock() } }
             .onChange(of: openChat) { _, _ in applyShortcut() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background && protected { engine.isUnlocked = false }
+                if phase == .background && protected {
+                    voice.stopListening()
+                    voice.stopSpeaking()
+                    engine.isUnlocked = false
+                }
                 engine.handleScenePhaseChange(phase)
                 if phase == .active {
                     if !engine.isUnlocked { unlock() }

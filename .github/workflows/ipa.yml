@@ -59,7 +59,7 @@ jobs:
            }
           }
           END_TEST
-          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" Search.swift Test.swift -o SearchTests
+          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift Test.swift -o SearchTests
           ./SearchTests
           bash pc/test-trust.sh
 

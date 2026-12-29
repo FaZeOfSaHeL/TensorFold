@@ -52,6 +52,7 @@ struct SettingsHub: View {
 
 struct TaskQueueView: View {
     @EnvironmentObject private var engine: EngineManager
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section {
@@ -68,11 +69,19 @@ struct TaskQueueView: View {
             }
             ForEach(engine.queue.items) { item in
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(item.text).lineLimit(4)
+                    Text(item.text).lineLimit(4).textSelection(.enabled)
                     Text((engine.allThreads.first { $0.id == item.thread }?.title ?? "Neuer Chat") + " · " + item.route.components(separatedBy: " · ").prefix(2).joined(separator: " · ") + " · " + item.search)
                         .font(.caption).foregroundStyle(.secondary)
                     if item.stage == .running { ProgressView("In Arbeit …") }
                     else {
+                        if !engine.isGenerating && !engine.hasPendingDraft && !engine.isTemporary && engine.activeThreadId == item.thread {
+                            Button("Als Entwurf übernehmen") {
+                                engine.composerDraft = item.text
+                                engine.queue.items.removeAll { $0.id == item.id }
+                                engine.selectedTab = 2
+                                dismiss()
+                            }.buttonStyle(.borderless)
+                        }
                         HStack {
                             if item.stage == .interrupted {
                                 Button("Erneut versuchen") {
@@ -110,9 +119,27 @@ private struct PersonalView: View {
                 TextField("Name", text: $engine.preferences.name)
                 TextField("Wie soll ich antworten?", text: $engine.preferences.instructions, axis: .vertical)
                     .lineLimit(3...10)
+                Button("Als Profil speichern") {
+                    let current = AssistantPreset(name: engine.preferences.name, instructions: engine.preferences.instructions)
+                    var saved = engine.preferences.presets ?? []
+                    saved.removeAll { $0.name == current.name }
+                    saved.insert(current, at: 0)
+                    engine.preferences.presets = saved
+                }.disabled(engine.preferences.name.isEmpty || engine.preferences.name.count > 60 || engine.preferences.instructions.count > 1200)
+                ForEach(engine.preferences.presets ?? []) { preset in
+                    Button {
+                        engine.preferences.name = preset.name
+                        engine.preferences.instructions = preset.instructions
+                    } label: { Label(preset.name, systemImage: "person.crop.circle") }
+                    .swipeActions {
+                        Button("Löschen", role: .destructive) { engine.preferences.presets?.removeAll { $0.id == preset.id } }
+                    }
+                }
             }
             Section {
                 Toggle("Notizen einbeziehen", isOn: $engine.preferences.useNotes)
+                Toggle("Auch ähnliche Aussagen finden", isOn: Binding(get: { engine.preferences.useSimilarity ?? false }, set: { engine.preferences.useSimilarity = $0 }))
+                    .disabled(!engine.preferences.useNotes)
                 TextField("Was soll ich mir merken?", text: $draft, axis: .vertical).lineLimit(2...5)
                 if let project = engine.activeProject {
                     Toggle("Nur für „\(project)“", isOn: $projectOnly)
@@ -125,7 +152,7 @@ private struct PersonalView: View {
                     draft = ""; editing = nil; projectOnly = false; permanent = false
                 }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.count > 480)
             } footer: {
-                Text("Die KI erhält bis zu acht Notizen mit insgesamt höchstens 1.600 Zeichen. Feste Notizen haben Vorrang. Andere werden über gemeinsame Wörter mit deiner Frage gefunden. Bereits im Chat verwendete Informationen können im Verlauf bleiben.")
+                Text("Die KI erhält bis zu acht Notizen mit insgesamt höchstens 1.600 Zeichen. Feste Notizen haben Vorrang. Andere werden über gemeinsame Wörter mit deiner Frage gefunden. Optional vergleicht iOS auch die Bedeutung, sofern ein passendes Sprachmodell auf dem Gerät verfügbar ist. Bereits im Chat verwendete Informationen können im Verlauf bleiben.")
             }
             Section("Für diesen Chat verfügbar") {
                 ForEach(engine.preferences.notes.filter { $0.project == nil || $0.project == engine.activeProject }) { note in
@@ -278,10 +305,12 @@ private struct ModelComparisonView: View {
 private struct VersionView: View {
     @State private var result = ""
     @State private var available: URL?
+    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 20
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.0"
     private let root = "https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/"
     var body: some View {
         Form {
-            Section("Installiert") { Text("TensorFold 0.8.0 · Build 20") }
+            Section("Installiert") { Text("TensorFold \(version) · Build \(installed)") }
             Section {
                 Button("Auf GitHub nach Updates suchen") {
                     Task {
@@ -292,7 +321,7 @@ private struct VersionView: View {
                             let (data, response) = try await URLSession.shared.data(from: url)
                             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                             let release = try JSONDecoder().decode(Release.self, from: data)
-                            if release.build > 20 {
+                            if release.build > installed {
                                 result = "Build \(release.build) verfügbar\nSHA-256\n" + release.sha256
                                 if release.filename.range(of: #"^TensorFold-[0-9.]+-Build[0-9]+-ESign\.ipa$"#, options: .regularExpression) != nil {
                                     available = URL(string: root + release.filename)

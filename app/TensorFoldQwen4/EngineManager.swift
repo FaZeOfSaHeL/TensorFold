@@ -347,6 +347,7 @@ final class EngineManager: ObservableObject {
     private var allowStateSave = false
     private var jobID: UUID?
     private var permission: CheckedContinuation<Bool, Never>?
+    private var permissionID: UUID?
     @Published var toolConfirmation: String?
     @Published var isUnlocked = false
     @Published var queue = PromptQueue() { didSet { saveState(queue, file: "Aufgaben") } }
@@ -363,16 +364,17 @@ final class EngineManager: ObservableObject {
         catch { historyWarning = "\(file) konnte nicht gespeichert werden." }
     }
 
-    var isRemoteMode: Bool { pc.enabled }
-    var canChat: Bool { pc.enabled ? pc.ready : handle != nil && !isLoadingModel }
-    var chatModelLabel: String { pc.enabled ? "PC · \(pc.model)" : loadedModelName ?? "Kein Modell geladen" }
-    var taskRoute: String { pc.enabled ? chatModelLabel + " · " + (pc.pairingID ?? "") : chatModelLabel }
+    @Published private(set) var isTemporary = false
+    var isRemoteMode: Bool { pc.enabled && !isTemporary }
+    var canChat: Bool { isRemoteMode ? pc.ready : handle != nil && !isLoadingModel }
+    var chatModelLabel: String { isRemoteMode ? "PC · \(pc.model)" : loadedModelName ?? "Kein Modell geladen" }
+    var taskRoute: String { isRemoteMode ? chatModelLabel + " · " + (pc.pairingID ?? "") : chatModelLabel }
     var pendingCount: Int { queue.items.count }
 
     @discardableResult
     func enqueuePrompt(_ text: String) -> Bool {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canChat, !prompt.isEmpty, queue.items.count < 64, prompt.count <= 32000, allowStateSave else {
+        guard !isTemporary, canChat, !prompt.isEmpty, queue.items.count < 64, prompt.count <= 32000, allowStateSave else {
             lastError = "Aufgabe konnte nicht eingereiht werden. Prüfe Modell, Speicher und Länge."
             return false
         }
@@ -388,10 +390,15 @@ final class EngineManager: ObservableObject {
     func scheduleNextPrompt() {
         Task { @MainActor in
             await Task.yield()
-            guard self.sessionReady, self.isUnlocked, self.canChat, !self.isGenerating, !self.isLoadingModel,
+            guard self.sessionReady, !self.isTemporary, self.isUnlocked, self.canChat, !self.isGenerating, !self.isLoadingModel,
                   UIApplication.shared.applicationState == .active,
                   let item = self.queue.next(thread: self.activeThreadId, route: self.taskRoute),
                   let i = self.queue.items.firstIndex(where: { $0.id == item.id }) else { return }
+            if !self.isRemoteMode && item.search != SearchMode.offline.rawValue && item.search != self.searchMode.rawValue {
+                self.queue.paused = true
+                self.lastError = "Der Webmodus der Aufgabe hat sich geändert. Wähle den vorherigen Modus oder übernimm den Text als Entwurf."
+                return
+            }
             self.jobID = item.id
             self.queue.items[i].stage = .running
             self.sendPrompt(item.text, queuedSearch: SearchMode(rawValue: item.search) ?? .offline)
@@ -401,6 +408,7 @@ final class EngineManager: ObservableObject {
     func answerPermission(_ allow: Bool) {
         let pending = permission
         permission = nil
+        permissionID = nil
         toolConfirmation = nil
         pending?.resume(returning: allow)
     }
@@ -409,10 +417,17 @@ final class EngineManager: ObservableObject {
         guard toolsEnabled, !preferences.disabledTools.contains(call.name), isUnlocked,
               UIApplication.shared.applicationState == .active, !Task.isCancelled else { return false }
         if call.name == "get_device_info" { return true }
+        guard ToolCatalog.names[call.name] != nil else { return false }
         let details = call.arguments.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "\n")
         guard details.count <= 1400 else { return false }
         return await withCheckedContinuation { pending in
             self.permission = pending
+            let callID = call.id
+            self.permissionID = callID
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+                if self?.permissionID == callID { self?.answerPermission(false) }
+            }
             self.toolConfirmation = (ToolCatalog.names[call.name] ?? call.name) + "\n" + details
         }
     }
@@ -659,7 +674,7 @@ final class EngineManager: ObservableObject {
     }
 
     private func scheduleDraftSave() {
-        guard !restoringDraft else { return }
+        guard !isTemporary, !restoringDraft else { return }
         pendingDraftSave?.cancel()
         let id = activeThreadId
         pendingDraftSave = Task { [weak self] in
@@ -681,6 +696,7 @@ final class EngineManager: ObservableObject {
     }
 
     private func applyLoadedThread(_ thread: ChatThread) {
+        isTemporary = false
         activeThreadId = thread.id
         UserDefaults.standard.set(thread.id.uuidString, forKey: Self.currentThreadKey)
         restoreDraft(thread.draft)
@@ -746,7 +762,7 @@ final class EngineManager: ObservableObject {
 
     @discardableResult
     func persistActiveThread() -> Bool {
-        guard previousTurn == nil else { return true }
+        guard !isTemporary, previousTurn == nil else { return true }
         pendingDraftSave?.cancel()
         pendingDraftSave = nil
         guard !messages.isEmpty || !composerDraft.isEmpty || composerImage != nil ||
@@ -860,7 +876,7 @@ final class EngineManager: ObservableObject {
 
     /// Editing never overwrites later turns, drafts, or the original image files.
     func branchForEditing(_ message: ChatMessage, text: String) throws {
-        guard !isGenerating, !hasPendingDraft, message.role == "user",
+        guard !isTemporary, !isGenerating, !hasPendingDraft, message.role == "user",
               let idx = messages.firstIndex(where: { $0.id == message.id }),
               persistActiveThread() else { throw CocoaError(.fileWriteUnknown) }
         var original = snapshot()
@@ -899,9 +915,11 @@ final class EngineManager: ObservableObject {
         selectedTab = 2
     }
 
-    func startNewChat(saveCurrent: Bool = true) {
+    func startNewChat(saveCurrent: Bool = true, temporary: Bool = false) {
         guard !isGenerating else { return }
         if saveCurrent && !persistActiveThread() { return }
+        isTemporary = temporary
+        if temporary { searchMode = .offline }
         hasUnsavedChat = false
         activeThreadId = UUID()
         restoreDraft(nil)
@@ -1541,10 +1559,12 @@ final class EngineManager: ObservableObject {
         let temp = temperature
         let state = ProcessInfo.processInfo
         let maxTok = preferences.outputCap(maxNewTokens, hot: state.thermalState == .serious || state.thermalState == .critical, low: state.isLowPowerModeEnabled)
-        let personal = preferences.context(userPrompt, project: activeProject)
-        let refreshPersonal = preferences.useNotes && !preferences.notes.isEmpty
-        let searching = !remote && !isContinuation && (queuedSearch ?? searchMode).wants(trimmed)
-        let useTools = toolsEnabled && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
+        let tempChat = isTemporary
+        let config = preferences
+        let project = activeProject
+        let refreshPersonal = !isTemporary && preferences.useNotes && !preferences.notes.isEmpty
+        let searching = !isTemporary && !remote && !isContinuation && (queuedSearch ?? searchMode).wants(trimmed)
+        let useTools = !isTemporary && toolsEnabled && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
         let allowWeb = false
         let imgMaxTok = visionMaxTokens
         let docsURL = documentsURL
@@ -1578,6 +1598,10 @@ final class EngineManager: ObservableObject {
                         }
                     }
                 }
+                if !completed, !isContinuation, self.messages.indices.contains(assistantIdx),
+                   self.messages[assistantIdx].id == replyID, self.messages[assistantIdx].content.isEmpty {
+                    self.messages[assistantIdx].content = Task.isCancelled ? "Antwort abgebrochen." : "Die Antwort konnte nicht erstellt werden."
+                }
                 self.persistActiveThread()
                 self.refreshStats()
                 self.logBreadcrumb("send_end")
@@ -1586,7 +1610,7 @@ final class EngineManager: ObservableObject {
                     self.jobID = nil
                     self.queue.finish(job, success: completed)
                 }
-                if completed && self.preferences.notify && UIApplication.shared.applicationState != .active {
+                if completed && !self.isTemporary && self.preferences.notify && UIApplication.shared.applicationState != .active {
                     let note = UNMutableNotificationContent()
                     note.title = "TensorFold"
                     note.body = "Eine Antwort ist fertig."
@@ -1595,6 +1619,16 @@ final class EngineManager: ObservableObject {
                 self.scheduleNextPrompt()
             }
 
+            let personal: String
+            if tempChat {
+                personal = "Antworte in der Sprache der Frage."
+            } else {
+                personal = await Task.detached(priority: .userInitiated) {
+                    let similar = config.related(userPrompt, project: project)
+                    return config.context(userPrompt, project: project, similar: similar)
+                }.value
+            }
+            guard !Task.isCancelled else { return }
             var effectiveUserPrompt = originalPrompt
             if searching {
                 self.statusBanner = FoldSearch.address(trimmed) == nil ? "Websuche läuft …" : "Lese Webseite …"
@@ -1898,6 +1932,7 @@ final class EngineManager: ObservableObject {
     }
 
     func logBreadcrumb(_ tag: String) {
+        guard !isTemporary else { return }
         let ts = ISO8601DateFormatter().string(from: Date())
         let line = "[\(ts)] \(tag) | \(liveHud)\n"
         let url = documentsURL.appendingPathComponent("last_trace.txt")
@@ -2251,6 +2286,7 @@ final class EngineManager: ObservableObject {
 
             do {
                 let got = try await downloader.downloadOnce(from: fileURL, resumeOffset: existingPart)
+                _ = try ModelDiscovery.downloadTarget(in: target.deletingLastPathComponent(), name: fileName)
                 if fm.fileExists(atPath: target.path) {
                     try fm.removeItem(at: target)
                 }
@@ -2277,10 +2313,23 @@ final class EngineManager: ObservableObject {
         throw NSError(domain: "HF", code: 12, userInfo: [NSLocalizedDescriptionKey: "Zu viele Versuche für \(fileName)"])
     }
 
+    private nonisolated static func modelManifest(_ url: URL, session: URLSession) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(from: url)
+        let limit = ModelDiscovery.maxManifestBytes
+        guard response.expectedContentLength <= Int64(limit) else { throw CocoaError(.fileReadTooLarge) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else { throw CocoaError(.fileReadTooLarge) }
+            data.append(byte)
+        }
+        return (data, response)
+    }
+
     func downloadPackFromHuggingFace() {
         guard !isDownloading else { return }
         let repo = hfRepoId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !repo.isEmpty, repo.contains("/") else {
+        let parts = repo.components(separatedBy: "/")
+        guard parts.count == 2, parts.allSatisfy(ModelDiscovery.validComponent) else {
             lastError = "Gib eine Hugging-Face-Adresse im Format Anbieter/Modell ein."
             return
         }
@@ -2312,7 +2361,7 @@ final class EngineManager: ObservableObject {
             defer { apiSession.finishTasksAndInvalidate() }
 
             do {
-                let (data, resp) = try await apiSession.data(from: apiURL)
+                let (data, resp) = try await Self.modelManifest(apiURL, session: apiSession)
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
                     throw NSError(domain: "HF", code: 1, userInfo: [NSLocalizedDescriptionKey: "Hugging Face meldet einen Fehler für \(repo)"])
                 }
@@ -2339,15 +2388,13 @@ final class EngineManager: ObservableObject {
                     throw NSError(domain: "HF", code: 2, userInfo: [NSLocalizedDescriptionKey: "Keine Modelldateien gefunden in \(repo)"])
                 }
 
-                let destDir = rootURL.appendingPathComponent(folderName, isDirectory: true)
-                try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
-
-                let totalBytes = max(UInt64(1), wanted.reduce(UInt64(0)) { $0 + ($1.size ?? 0) })
+                let totalBytes = try ModelDiscovery.downloadSize(wanted.map { ($0.rfilename, $0.size ?? 0) })
+                let destDir = try ModelDiscovery.downloadDirectory(root: rootURL, name: folderName)
                 var doneBytes: UInt64 = 0
 
                 for (idx, item) in wanted.enumerated() {
                     try Task.checkCancellation()
-                    let target = destDir.appendingPathComponent(item.rfilename)
+                    let target = try ModelDiscovery.downloadTarget(in: destDir, name: item.rfilename)
                     let expected = item.size ?? 0
                     if expected > 0,
                        let attrs = try? FileManager.default.attributesOfItem(atPath: target.path),
@@ -2364,7 +2411,9 @@ final class EngineManager: ObservableObject {
                     }
 
                     let encoded = item.rfilename.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? item.rfilename
-                    let fileURL = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(encoded)")!
+                    guard let fileURL = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(encoded)") else {
+                        throw URLError(.badURL)
+                    }
                     let actual = try await self.downloadFileWithResume(
                         from: fileURL,
                         target: target,
@@ -2435,12 +2484,16 @@ final class EngineManager: ObservableObject {
             let session = URLSession(configuration: cfg)
             defer { session.finishTasksAndInvalidate() }
             do {
-                let (data, resp) = try await session.data(from: packsURL)
+                let (data, resp) = try await Self.modelManifest(packsURL, session: session)
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
                     throw NSError(domain: "LAN", code: 1, userInfo: [NSLocalizedDescriptionKey: "Server meldet HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0) für /packs.json"])
                 }
                 struct PacksResp: Decodable { let packs: [LanPackInfo] }
                 let decoded = try JSONDecoder().decode(PacksResp.self, from: data)
+                guard decoded.packs.count <= 4096,
+                      decoded.packs.allSatisfy({ ModelDiscovery.validComponent($0.name) }) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
                 await MainActor.run {
                     self.lanPacks = decoded.packs
                     self.isFetchingLanPacks = false
@@ -2460,7 +2513,7 @@ final class EngineManager: ObservableObject {
 
     func downloadLanPack(_ pack: LanPackInfo) {
         guard !isDownloading else { return }
-        guard let baseStr = normalizedLanBaseURL() else {
+        guard ModelDiscovery.validComponent(pack.name), let baseStr = normalizedLanBaseURL() else {
             lastError = "Ungültige Serveradresse"
             return
         }
@@ -2514,7 +2567,7 @@ final class EngineManager: ObservableObject {
             defer { metaSession.finishTasksAndInvalidate() }
 
             do {
-                let (data, resp) = try await metaSession.data(from: manifestURL)
+                let (data, resp) = try await Self.modelManifest(manifestURL, session: metaSession)
                 guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
                     throw NSError(domain: "LAN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Dateiliste nicht verfügbar (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0))"])
                 }
@@ -2531,15 +2584,13 @@ final class EngineManager: ObservableObject {
                     throw NSError(domain: "LAN", code: 3, userInfo: [NSLocalizedDescriptionKey: "Leere Dateiliste für \(manifest.model_name)"])
                 }
 
-                let destDir = rootURL.appendingPathComponent(manifest.model_name, isDirectory: true)
-                try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
-
-                let totalBytes = max(UInt64(1), wanted.reduce(UInt64(0)) { $0 + $1.size })
+                let totalBytes = try ModelDiscovery.downloadSize(wanted.map { ($0.name, $0.size) })
+                let destDir = try ModelDiscovery.downloadDirectory(root: rootURL, name: manifest.model_name)
                 var doneBytes: UInt64 = 0
 
                 for (idx, item) in wanted.enumerated() {
                     try Task.checkCancellation()
-                    let target = destDir.appendingPathComponent(item.name)
+                    let target = try ModelDiscovery.downloadTarget(in: destDir, name: item.name)
                     if let attrs = try? FileManager.default.attributesOfItem(atPath: target.path),
                        let existing = attrs[.size] as? UInt64, existing == item.size {
                         doneBytes += item.size

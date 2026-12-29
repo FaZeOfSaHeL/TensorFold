@@ -1,4 +1,13 @@
 import Foundation
+#if os(iOS)
+import NaturalLanguage
+#endif
+
+struct AssistantPreset: Identifiable, Codable {
+    var id = UUID()
+    let name: String
+    let instructions: String
+}
 
 struct PersonalNote: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -12,6 +21,8 @@ struct PersonalSettings: Codable {
     var instructions = ""
     var notes = [PersonalNote]()
     var useNotes = true
+    var useSimilarity: Bool?
+    var presets: [AssistantPreset]?
     var disabledTools = Set<String>()
     var favorites = Set<String>()
     var energy = "Automatisch"
@@ -21,13 +32,31 @@ struct PersonalSettings: Codable {
         Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 2 }.map(String.init))
     }
 
-    func context(_ query: String, project: String?) -> String {
+    func related(_ query: String, project: String?) -> Set<UUID> {
+        #if os(iOS)
+        guard useNotes, useSimilarity == true, !notes.isEmpty, query.count >= 8 else { return [] }
+        let question = String(query.prefix(350))
+        let language = NLLanguageRecognizer.dominantLanguage(for: question) ?? .german
+        guard let embedding = NLEmbedding.sentenceEmbedding(for: language) else { return [] }
+        var result = Set<UUID>()
+        for note in notes.lazy.filter({ !$0.permanent && ($0.project == nil || $0.project == project) }).prefix(64) {
+            if embedding.distance(between: question, and: String(note.text.prefix(350))) < 0.32 {
+                result.insert(note.id)
+            }
+        }
+        return result
+        #else
+        return []
+        #endif
+    }
+
+    func context(_ query: String, project: String?, similar: Set<UUID> = []) -> String {
         var result = "Du heißt \(name.prefix(60)). Antworte in der Sprache der Frage, standardmäßig auf Deutsch. \(instructions.prefix(1200))"
         guard useNotes else { return result }
         let words = Self.words(query)
         let relevant = notes.enumerated().compactMap { index, note -> (Int, Int, String)? in
             guard note.project == nil || note.project == project else { return nil }
-            let score = note.permanent ? Int.max : words.intersection(Self.words(note.text)).count
+            let score = note.permanent ? Int.max : words.intersection(Self.words(note.text)).count + (similar.contains(note.id) ? 1 : 0)
             return score > 0 ? (score, index, note.text) : nil
         }.sorted { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 > $1.0 }
         let facts = relevant.prefix(8).map { String($0.2.prefix(480)) }.joined(separator: "\n")

@@ -848,7 +848,7 @@ struct ChatView: View {
             .sheet(item: $sheet) { selected in
                 switch selected {
                 case .history: ThreadLibraryView()
-                case .queue: NavigationStack { TaskQueueView() }
+                case .queue: NavigationStack { TaskQueueView().toolbar { closeSheet } }
                 case .documents: NavigationStack { DocumentImporterView().toolbar { closeSheet } }
                 case .speech: NavigationStack { VoicePreferencesView().toolbar { closeSheet } }
                 }
@@ -897,7 +897,7 @@ struct ChatView: View {
             } label: {
                 VStack(spacing: 2) {
                     HStack(spacing: 4) {
-                        Text(engine.activeProject ?? "TensorFold").font(.headline)
+                        Text(engine.isTemporary ? "Temporärer Chat" : (engine.activeProject ?? "TensorFold")).font(.headline)
                         Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                     }
                     Text(engine.canChat ? engine.chatModelLabel : (engine.isRemoteMode ? "PC einrichten" : engine.isLoadingModel ? "Modell wird geladen" : "Modell auswählen"))
@@ -925,6 +925,13 @@ struct ChatView: View {
 
     private var moreMenu: some View {
         Menu {
+            Button {
+                voice.stopListening()
+                voice.stopSpeaking()
+                engine.startNewChat(temporary: !engine.isTemporary)
+            } label: {
+                Label(engine.isTemporary ? "Temporären Chat beenden" : "Neuer temporärer Chat", systemImage: "eye.slash")
+            }.disabled(engine.isGenerating || processingPhoto || (!engine.isTemporary && engine.loadedModelName == nil))
             Button { sheet = .queue } label: {
                 Label("Aufgaben (\(engine.pendingCount))", systemImage: "list.bullet.rectangle")
             }
@@ -933,7 +940,7 @@ struct ChatView: View {
             if !engine.isRemoteMode {
                 Divider()
                 OutputLengthPicker()
-                Toggle("Lokale Werkzeuge", isOn: $engine.toolsEnabled)
+                if !engine.isTemporary { Toggle("Lokale Werkzeuge", isOn: $engine.toolsEnabled) }
                 Toggle("Leistungsdaten anzeigen", isOn: $showStats)
                 Toggle("Kontext automatisch kürzen", isOn: $engine.autoCompactEnabled)
                 Button { engine.compactHistoryNow() } label: {
@@ -950,6 +957,10 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var status: some View {
+        if engine.isTemporary {
+            Label("Nur lokal · Kein Verlauf, Gedächtnis, Web oder Warteschlange. Beim Chatwechsel wird der Inhalt verworfen.", systemImage: "eye.slash")
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+        }
         if engine.isRemoteMode && !engine.canChat {
             Button("PC-Verbindung einrichten") { engine.selectedTab = 0 }
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).padding(.vertical, 8)
@@ -1060,7 +1071,7 @@ struct ChatView: View {
     private var hasText: Bool { !engine.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSubmit: Bool {
         guard !processingPhoto, !voice.isStarting, !voice.isListening else { return false }
-        if engine.isGenerating { return hasText && !hasMedia }
+        if engine.isGenerating { return !engine.isTemporary && hasText && !hasMedia }
         if engine.composerImage != nil && (engine.isRemoteMode || !engine.modelHasVision) { return false }
         return engine.canChat && (hasText || hasMedia)
     }
@@ -1087,7 +1098,7 @@ struct ChatView: View {
                     }
                 HStack(spacing: 4) {
                     attachmentMenu
-                    SearchControls()
+                    if !engine.isTemporary && !engine.isRemoteMode { SearchControls() }
                     if engine.isRemoteMode { Label("PC", systemImage: "desktopcomputer").font(.caption.weight(.medium)) }
                     if !engine.isRemoteMode && !engine.isGenerating {
                         Button { engine.enableThinking.toggle() } label: {

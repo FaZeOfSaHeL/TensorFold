@@ -25,6 +25,60 @@ enum ModelDiscovery {
         return (attrs[.type] as? FileAttributeType) == .typeDirectory
     }
 
+    static let maxManifestBytes = 8 * 1024 * 1024
+
+    static func validComponent(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 245 && !name.hasPrefix(".") &&
+        !name.hasSuffix(".") && !partial(name) &&
+        name == name.trimmingCharacters(in: .whitespacesAndNewlines) &&
+        name.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:%?#").union(.controlCharacters)) == nil
+    }
+
+    /// Validate every name and declared size before creating the first file.
+    static func downloadSize(_ items: [(String, UInt64)]) throws -> UInt64 {
+        guard (1...4096).contains(items.count) else { throw CocoaError(.fileReadTooLarge) }
+        let limit: UInt64 = 512 * 1024 * 1024 * 1024
+        var total: UInt64 = 0
+        var seen = Set<String>()
+        for (name, bytes) in items {
+            guard validComponent(name), seen.insert(name.lowercased()).inserted else {
+                throw CocoaError(.fileWriteInvalidFileName)
+            }
+            guard bytes <= limit - total else { throw CocoaError(.fileReadTooLarge) }
+            total += bytes
+        }
+        return max(1, total)
+    }
+
+    /// attributesOfItem reports links themselves, including dangling links.
+    private static func checkDestination(_ url: URL, type: FileAttributeType) throws {
+        do {
+            let attrs = try fm.attributesOfItem(atPath: url.path)
+            guard (attrs[.type] as? FileAttributeType) == type else { throw CocoaError(.fileWriteNoPermission) }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return
+        }
+    }
+
+    static func downloadDirectory(root: URL, name: String) throws -> URL {
+        guard isFolder(root), validComponent(name) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        try checkDestination(folder, type: .typeDirectory)
+        if !isFolder(folder) { try fm.createDirectory(at: folder, withIntermediateDirectories: false) }
+        guard isFolder(folder) else { throw CocoaError(.fileWriteNoPermission) }
+        return folder
+    }
+
+    static func downloadTarget(in folder: URL, name: String) throws -> URL {
+        guard validComponent(name), isFolder(folder), isFolder(folder.deletingLastPathComponent()) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        let target = folder.appendingPathComponent(name, isDirectory: false)
+        try checkDestination(target, type: .typeRegular)
+        try checkDestination(target.appendingPathExtension("part"), type: .typeRegular)
+        return target
+    }
+
     /// Only Models/pack and Models/wrapper/pack are eligible. Relative names
     /// survive iOS container path changes and disambiguate identical leaf names.
     static func scan(root: URL) throws -> [LocalModelInfo] {

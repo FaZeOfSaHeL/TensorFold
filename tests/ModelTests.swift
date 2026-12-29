@@ -72,5 +72,19 @@ func runModelTests() throws {
     precondition(ModelDiscovery.preferred(in: all, lastName: "B")?.name == "B")
     _ = try pack("A/Inner")
     precondition(!ModelDiscovery.isRemovable(single[0], root: root))
+    let bytes = try ModelDiscovery.downloadSize([("model-1.safetensors", 100), ("config.json", 10)])
+    precondition(bytes == 110)
+    for name in ["", ".", "..", "/A", "A/B", "A\\B", "%2e%2e", "x\u{0}y", "weights.part", "file?x"] {
+        precondition(!ModelDiscovery.validComponent(name))
+    }
+    precondition((try? ModelDiscovery.downloadSize([("a", 1), ("A", 2)])) == nil)
+    precondition((try? ModelDiscovery.downloadSize([("a", 1), ("b", UInt64.max)])) == nil)
+    precondition((try? ModelDiscovery.downloadDirectory(root: root, name: "Link")) == nil)
+    precondition((try? ModelDiscovery.downloadTarget(in: missing, name: "model.safetensors")) == nil)
+    let packDir = try ModelDiscovery.downloadDirectory(root: root, name: "Test-2.0")
+    let normal = try ModelDiscovery.downloadTarget(in: packDir, name: "config.json")
+    precondition(normal.lastPathComponent == "config.json")
+    try fm.createSymbolicLink(at: normal.appendingPathExtension("part"), withDestinationURL: first)
+    precondition((try? ModelDiscovery.downloadTarget(in: packDir, name: "config.json")) == nil)
     print("MODEL_TESTS_OK")
 }
