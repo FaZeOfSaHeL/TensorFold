@@ -1,5 +1,11 @@
 # TensorFold 0.9.3 · Build 24
 
+[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.9.3-Build24-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52437550752)
+
+SHA-256 `658de17981be42e7aeb47aa67455bcd1c5d21236e1e05e0348356743f1bedd83`
+
+Sichere deine Daten vor dem Aktualisieren. Speichere die IPA direkt und öffne sie in ESign. Behalte für ein Update die bisherige Bundle-ID und dasselbe passende Signierprofil bei. Lösche die vorhandene App vorher nicht. Die IPA enthält kein Modell.
+
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
 ## Neu in Build 24
