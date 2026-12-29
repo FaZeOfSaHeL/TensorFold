@@ -9,9 +9,16 @@ app="$(mktemp -d "$base/keyboard.XXXXXX")/KeyboardProbe.app"
 bundle=org.tensorfold.KeyboardProbe
 mkdir -p "$app"
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+# Compile the production bridge and request decoder into this isolated simulator probe.
+probe="$(dirname "$app")/Probe.swift"
+{
+    sed -n '/^struct NotebookRequest:/,/^}/p' app/TensorFoldQwen4/NotebookFiles.swift
+    sed '/^private struct NotebookScanner:/,$d' app/TensorFoldQwen4/NotebookView.swift
+    cat tests/KeyboardProbe.swift
+} >"$probe"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
     -sdk "$sdk" -target "$(uname -m)-apple-ios18.0-simulator" \
-    app/TensorFoldQwen4/ChatKeyboardLayout.swift app/TensorFoldQwen4/LocalPythonRunner.swift tests/KeyboardProbe.swift \
+    app/TensorFoldQwen4/ChatKeyboardLayout.swift app/TensorFoldQwen4/LocalPythonRunner.swift "$probe" \
     -o "$app/KeyboardProbe"
 cat >"$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,6 +37,7 @@ cat >"$app/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 python3 scripts/pack_python.py "$app/PythonBox.html"
+python3 scripts/pack_notebook.py "$app/Notebook.html"
 codesign --force --sign - "$app"
 device="$(python3 - <<'PY'
 import json, subprocess
@@ -68,7 +76,7 @@ xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences DidSh
 xcrun simctl install "$device" "$app"
 docs="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 xcrun simctl launch "$device" "$bundle" -AppleLanguages '(de)' -AppleLocale de_DE
-for stage in single multi dismissed PYTHON RESULT; do
+for stage in single multi dismissed PYTHON NOTEBOOK RESULT; do
     for ((attempt=0;attempt<270;attempt++)); do
         if grep -q "^KEYBOARD $stage " "$docs/probe.log" 2>/dev/null; then break; fi
         sleep 0.5

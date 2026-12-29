@@ -1,6 +1,94 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct VaultCitationRow: View {
+    @EnvironmentObject private var engine: EngineManager
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
+    let mark: VaultCitation
+    let number: Int
+    let path: String
+    var body: some View {
+        Button {
+            visible = true
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: "[N\(number)] \(path)").multilineTextAlignment(.leading)
+                Label("Fundstelle prüfen · ab Zeile \(mark.line)" + (mark.semantic ? " · semantisch" : ""),
+                      systemImage: "doc.text.magnifyingglass").foregroundStyle(.secondary)
+            }.font(.caption)
+        }
+        .sheet(isPresented: $visible) {
+            VaultEvidenceSheet(mark: mark, path: path).environmentObject(engine)
+        }
+        .onChange(of: phase) { _, value in if value == .background { visible = false } }
+    }
+}
+
+private struct VaultEvidenceSheet: View {
+    @EnvironmentObject private var engine: EngineManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var result: ObsidianIndex.Located?
+    @State private var before: String?
+    @State private var target: URL?
+    @State private var error = ""
+    let mark: VaultCitation
+    let path: String
+    private var allowed: Bool {
+        engine.isUnlocked && !engine.isTemporary && engine.deviceAccess.mode != .off && engine.obsidian.enabled
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Notiz") { Text(verbatim: path).font(.footnote) }
+                if let result, allowed {
+                    Section {
+                        if result.sameFile {
+                            Label("Datei seit der Antwort unverändert", systemImage: "checkmark.seal")
+                        } else if result.samePassage {
+                            Label("Die Notiz wurde bearbeitet. Die Fundstelle ist weiterhin vorhanden.", systemImage: "doc.badge.clock")
+                        } else {
+                            Label("Geänderte Quelle. Die ursprüngliche Stelle wurde nicht exakt wiedergefunden. Prüfe den heutigen Text.", systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        }
+                        if let target {
+                            Button("In Obsidian öffnen") {
+                                guard allowed else { return }
+                                openURL(target) { ok in if !ok { error = "Obsidian konnte das Ziel nicht öffnen." } }
+                            }
+                        }
+                    }
+                    if !result.sameFile {
+                        Section("Beim Antworten · ab Zeile \(mark.line)") {
+                            if let before { Text(verbatim: before).textSelection(.enabled) }
+                            else { Text("Der frühere Auszug ist nicht mehr im Arbeitsspeicher. Im Chat bleibt nur ein Prüfwert.").foregroundStyle(.secondary) }
+                        }
+                    }
+                    Section("Aktuell · ab Zeile \(result.line)") {
+                        if let heading = result.heading { Text(verbatim: heading).bold() }
+                        Text(verbatim: result.text).textSelection(.enabled)
+                    }
+                } else if error.isEmpty { ProgressView("Prüfe Fundstelle …") }
+                if !error.isEmpty { Text(verbatim: error).foregroundStyle(.orange) }
+            }
+            .navigationTitle("Quelle prüfen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .task {
+                do {
+                    guard allowed else { throw CocoaError(.fileReadNoPermission) }
+                    let (current, old, destination) = try await engine.obsidian.verify(mark, path: path)
+                    guard allowed else { throw CancellationError() }
+                    result = current
+                    before = old
+                    target = destination
+                } catch { self.error = "Notiz nicht verfügbar. Prüfe die Datei und die Ordnerfreigabe." }
+            }
+        }
+    }
+}
+
 struct ObsidianView: View {
     @EnvironmentObject private var engine: EngineManager
     var reply: String? = nil
@@ -457,6 +545,7 @@ final class ObsidianKnowledge: ObservableObject {
     struct Evidence {
         var snippets = [String]()
         var sources = [String]()
+        var citations = [VaultCitation]()
         var info = ""
         var incomplete = false
     }
@@ -543,6 +632,24 @@ final class ObsidianKnowledge: ObservableObject {
             }
         }
     }
+    // Retain a bounded set only until the app locks, backgrounds or loses its grant.
+    private var previews = [(UUID, String)]()
+    func verify(_ citation: VaultCitation, path: String) async throws -> (ObsidianIndex.Located, String?, URL?) {
+        let token = revision
+        let parts = path.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard enabled, parts.count == 2, let source = sources.first(where: { $0.id == citation.vault && $0.name == String(parts[0]) })
+        else { throw CocoaError(.fileReadNoPermission) }
+        let folder = try open(source).folder
+        let relative = String(parts[1])
+        let item = try await Task.detached(priority: .userInitiated) {
+            try ObsidianIndex.locate(folder: folder, path: relative, signature: citation.signature,
+                                      passage: citation.passage, line: citation.line)
+        }.value
+        guard token == revision, enabled, !Task.isCancelled else { throw CancellationError() }
+        let url = sources.filter({ $0.name == source.name }).count == 1
+            ? ObsidianVault(folder: folder).openURL(relative, heading: item.heading) : nil
+        return (item, previews.first(where: { $0.0 == citation.id })?.1, url)
+    }
     private var active = [UUID: Active]()
     private(set) var revision = UUID()
     var sources: [Source] { preferences.folders }
@@ -611,6 +718,7 @@ final class ObsidianKnowledge: ObservableObject {
         wikiTask = nil
         checkedAt.removeAll()
         proposals.removeAll()
+        previews.removeAll()
         wikiStatus.removeAll()
         revision = UUID()
         working = false
@@ -716,7 +824,7 @@ final class ObsidianKnowledge: ObservableObject {
                                    options: .regularExpression) != nil
         let words = personal && !subject.isEmpty ? subject + " " + query : query
         var notes = 0, skipped = 0, failed = 0
-        var batches = [[(String, String, Bool)]]()
+        var batches = [[(String, UUID, ObsidianIndex.Hit)]]()
         var meaning = 0, vectors = false
         working = true
         defer { if token == revision { working = false } }
@@ -731,7 +839,7 @@ final class ObsidianKnowledge: ObservableObject {
                 notes += result.count
                 skipped += result.skipped
                 vectors = vectors || result.vectors
-                batches.append(result.hits.map { (grant.folder.root.lastPathComponent + "/" + $0.path, $0.text, $0.semantic) })
+                batches.append(result.hits.map { (grant.folder.root.lastPathComponent + "/" + $0.path, source.id, $0) })
             } catch is CancellationError { throw CancellationError() }
             catch {
                 if let grant = active.removeValue(forKey: source.id) {
@@ -754,7 +862,8 @@ final class ObsidianKnowledge: ObservableObject {
         for n in 0..<(batches.map(\.count).max() ?? 0) {
             for batch in batches where n < batch.count {
                 guard remaining > 120, evidence.sources.count < 5 else { break }
-                let (path, body, similar) = batch[n]
+                let (path, vault, hit) = batch[n]
+                let body = hit.text
                 guard seen.insert(body).inserted else { continue }
                 let name = String(quoted(path).suffix(200))
                 let reserve = max(1, min(5, batches.filter { !$0.isEmpty }.count))
@@ -762,7 +871,12 @@ final class ObsidianKnowledge: ObservableObject {
                 let value = String(quoted(body).prefix(max(0, size - name.count - 18)))
                 guard !value.isEmpty else { continue }
                 evidence.sources.append(path)
-                if similar { meaning += 1 }
+                let mark = VaultCitation(id: UUID(), vault: vault, line: hit.line, signature: hit.signature,
+                                         passage: hit.passage, semantic: hit.semantic)
+                evidence.citations.append(mark)
+                previews.append((mark.id, value))
+                if previews.count > 60 { previews.removeFirst() }
+                if hit.semantic { meaning += 1 }
                 let item = "[N\(evidence.sources.count)] \(name)\n\(value)"
                 evidence.snippets.append(item)
                 remaining -= item.count + 2

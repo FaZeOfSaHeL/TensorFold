@@ -203,6 +203,23 @@ struct NotebookView: View {
             else { bridge.file = true }
             return
         }
+        if action == "clip" {
+            guard bridge.job == nil, !engine.isRemoteMode,
+                  let link = request.query, let address = FoldSearch.address(link) else {
+                bridge.reply(id, error: "Wähle eine öffentliche HTTPS-Seite im lokalen Modus."); return
+            }
+            let token = engine.obsidian.revision
+            bridge.job = Task {
+                defer { bridge.job = nil }
+                do {
+                    let result = try await FoldSearch.lookup(address.absoluteString, mode: .deep)
+                    guard let page = result.first, page.pageRead, page.url == address, allowed,
+                          token == engine.obsidian.revision, !Task.isCancelled else { throw CancellationError() }
+                    bridge.reply(id, ["title": page.title, "text": page.snippet, "published": page.published ?? ""])
+                } catch { bridge.reply(id, error: "Kein öffentlicher Seitentext verfügbar. Füge die markierte Passage ein.") }
+            }
+            return
+        }
         if action == "attach" {
             guard engine.activeThreadId == destination, engine.composerDocument == nil, engine.composerImage == nil,
                   engine.composerDraft.isEmpty, !engine.isGenerating, !engine.isRemoteMode,

@@ -31,6 +31,14 @@ func runCloudTests() throws {
     let encoded = String(decoding: bytes, as: UTF8.self)
     precondition(!encoded.contains("hidden-") && !encoded.contains("clipboard") && encoded.contains("Antwort"))
     #if canImport(CryptoKit)
+    // Synthetic Node.js fixture only. No account, pairing code or live chat data.
+    let desktop = Data(base64Encoded: "fKCepFazysfP3nWIYcoBPe0L0nP3CNGeUkZXLX4SXpagQ33gxPpKEubTR0TwmdqTBOmgbg98DUkWgoJoOHqBvbozUaY=")!
+    let interoperabilityKey = Data(repeating: 61, count: 32)
+    let testLine = Data("TensorFold Desktop UTF-8 · Straße 😄".utf8)
+    let incoming = try CloudRecordCodec.open(desktop, key: interoperabilityKey)
+    precondition(incoming == testLine)
+    let outgoingSample = try CloudRecordCodec.seal(testLine, key: interoperabilityKey)
+    print("CLOUD_WINDOWS_FIXTURE " + outgoingSample.base64EncodedString())
     let fixtureKey = Data(repeating: 23, count: 32)
     let encrypted = try CloudRecordCodec.seal(bytes, key: fixtureKey)
     let decrypted = try CloudRecordCodec.open(encrypted, key: fixtureKey)

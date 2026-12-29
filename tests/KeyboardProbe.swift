@@ -83,6 +83,9 @@ private struct KeyboardProbe: View {
     @FocusState private var focused: Bool
     @StateObject private var measurements = Measurements()
     @StateObject private var python = LocalPythonRunner()
+    @StateObject private var book = NotebookBridge()
+    @State private var testNotebook = false
+    @State private var didRequest = false
 
     private var panel: some View {
         ChatInputPanel(placeholder: "Nachricht schreiben …", text: $draft, focus: $focused,
@@ -117,6 +120,18 @@ private struct KeyboardProbe: View {
                 PythonWebHost(page: page).frame(width: 8, height: 8).allowsHitTesting(false).opacity(0.01)
             }
         }
+        .overlay {
+            if testNotebook {
+                NotebookBrowser(bridge: book, capture: false) { id, action, _ in
+                    guard action == "list" else { book.reply(id, error: "unsupported"); return }
+                    didRequest = true
+                    let row: [String: Any] = ["path": "Wiki/projects/Beispiel.md",
+                        "text": "---\ntitle: Lokale Testnotiz\ntype: project\nstatus: active\nconfidence: mixed\n---\n# Test\n- [ ] Quellen prüfen",
+                        "mtime": 1700000000000.0, "stamp": "example", "truncated": false]
+                    book.reply(id, ["vault":"Test-Vault", "rows":[row], "skipped":0, "prefs":""] as [String: Any])
+                }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) {
             measurements.endFrame = $0.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
         }
@@ -139,6 +154,21 @@ private struct KeyboardProbe: View {
             } else {
                 measurements.didFail = true
                 measurements.record("PYTHON FAIL \(python.problem.prefix(900)) \(python.output.prefix(120))")
+            }
+            testNotebook = true
+            var displayed = false
+            for _ in 0..<550 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if didRequest, let web = book.web, web.isLoading == false,
+                   let value = try? await web.evaluateJavaScript("document.querySelector('#notebook')?.getBoundingClientRect().height>300&&typeof window.tfReceive==='function'"),
+                   value as? Bool == true { displayed = true; break }
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if !displayed { measurements.didFail = true }
+            measurements.record(displayed ? "NOTEBOOK PASS" : "NOTEBOOK FAIL")
+            for _ in 0..<1200 {
+                if FileManager.default.fileExists(atPath: measurements.folder.appendingPathComponent("NOTEBOOK.ack").path) { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
             measurements.record(measurements.didFail ? "RESULT FAIL" : "RESULT PASS")
         }

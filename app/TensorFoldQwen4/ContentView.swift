@@ -1644,11 +1644,15 @@ private struct ChatMessageRow: View {
                     Text(verbatim: rec.argumentsSummary).font(.footnote)
                     if failedSource { Text("Quelle nicht mehr verfügbar. Prüfe die Freigabe und den Vault-Namen.").font(.caption).foregroundStyle(.orange) }
                     ForEach(Array(rec.output.split(separator: "\n").enumerated()), id: \.offset) { i, path in
-                        Button {
-                            guard engine.isUnlocked, !engine.isTemporary, engine.deviceAccess.mode != .off,
-                                  let url = engine.obsidian.sourceURL(String(path)) else { failedSource = true; return }
-                            openSource(url) { ok in failedSource = !ok }
-                        } label: { Text(verbatim: "[N\(i + 1)] \(path)").font(.caption).multilineTextAlignment(.leading) }
+                        if let list = rec.citations, list.indices.contains(i) {
+                            VaultCitationRow(mark: list[i], number: i + 1, path: String(path))
+                        } else {
+                            Button {
+                                guard engine.isUnlocked, !engine.isTemporary, engine.deviceAccess.mode != .off,
+                                      let url = engine.obsidian.sourceURL(String(path)) else { failedSource = true; return }
+                                openSource(url) { ok in failedSource = !ok }
+                            } label: { Text(verbatim: "[N\(i + 1)] \(path)").font(.caption).multilineTextAlignment(.leading) }
+                        }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             } label: {

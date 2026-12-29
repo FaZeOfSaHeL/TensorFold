@@ -144,12 +144,24 @@ private func testAutomaticRetrieval(in scratch: URL) async throws {
     let date = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     let before = try await index.search(folder: folder, query: "Wolkenrot", budget: 200)
     precondition(before.hits.first?.path == mutable && before.count == first.count + 1)
+    let prior = before.hits[0]
+    func locateHit() throws -> ObsidianIndex.Located {
+        try ObsidianIndex.locate(folder: folder, path: mutable, signature: prior.signature,
+                                 passage: prior.passage, line: prior.line)
+    }
+    let unchanged = try locateHit()
+    precondition(unchanged.sameFile && unchanged.samePassage && unchanged.line == 1)
     try write(mutable, "Wolkenhut")
+    let changed = try locateHit()
+    precondition(!changed.sameFile && !changed.samePassage && changed.text == "Wolkenhut")
     if let date { try fm.setAttributes([.modificationDate: date], ofItemAtPath: url.path) }
     let old = try await index.search(folder: folder, query: "Wolkenrot", budget: 200)
     let new = try await index.search(folder: folder, query: "Wolkenhut", budget: 200)
     precondition(old.hits.isEmpty && new.hits.first?.path == mutable)
+    let headingTarget = ObsidianVault(folder: folder).openURL(mutable, heading: "Meine Quelle")
+    precondition(headingTarget?.absoluteString.hasSuffix("%23Meine%20Quelle") == true)
     try fm.removeItem(at: url)
+    precondition((try? locateHit()) == nil)
     let deleted = try await index.search(folder: folder, query: "Wolkenhut", budget: 200)
     precondition(deleted.hits.isEmpty && deleted.count == first.count)
 

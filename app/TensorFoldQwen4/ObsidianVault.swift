@@ -226,7 +226,7 @@ struct ObsidianVault: Sendable {
 
     /// Use the vault's display name and a relative Markdown path. Never expose
     /// the device's absolute path, note content or an embedded link to the URI.
-    func openURL(_ path: String) -> URL? {
+    func openURL(_ path: String, heading: String? = nil) -> URL? {
         guard let parts = try? components(path, allowRaw: true), (try? folder.checked(parts, directory: false)) != nil else { return nil }
         // A filesystem URL can expose a decomposed name, e.g. A + combining
         // diaeresis. Normalize only the URI, after validating the original file.
@@ -234,7 +234,13 @@ struct ObsidianVault: Sendable {
         func encode(_ text: String) -> String? {
             text.precomposedStringWithCanonicalMapping.addingPercentEncoding(withAllowedCharacters: allowed)
         }
-        guard let name = encode(folder.root.lastPathComponent), !name.isEmpty, let file = encode(path) else { return nil }
+        var destination = path
+        if let heading, !heading.isEmpty, heading.count <= 160,
+           !heading.contains(where: { $0.isNewline || "#^%[]<>".contains($0) }),
+           !path.contains("#"), path.lowercased().hasSuffix(".md") {
+            destination += "#" + heading
+        }
+        guard let name = encode(folder.root.lastPathComponent), !name.isEmpty, let file = encode(destination) else { return nil }
         return URL(string: "obsidian://open?vault=\(name)&file=\(file)")
     }
 }
@@ -364,6 +370,17 @@ actor ObsidianIndex {
         let path: String
         let text: String
         let semantic: Bool
+        let line: Int
+        let signature: String
+        let passage: String
+    }
+
+    struct Located: Sendable {
+        let sameFile: Bool
+        let samePassage: Bool
+        let line: Int
+        let heading: String?
+        let text: String
     }
 
     struct ResultPage: Sendable {
@@ -403,6 +420,7 @@ actor ObsidianIndex {
     }
 
     private struct Chunk: Sendable {
+        let line: Int
         let text: String
         let terms: String
         let embedding: [Float]?
@@ -410,6 +428,7 @@ actor ObsidianIndex {
 
     private struct Entry: Sendable {
         let stamp: Stamp
+        let signature: String
         let title: String
         let semantic: Bool
         let heading: [Float]?
@@ -418,6 +437,8 @@ actor ObsidianIndex {
     }
 
     private struct Candidate {
+        let line: Int
+        let signature: String
         let path: String
         let text: String
         let score: Int
@@ -576,7 +597,8 @@ actor ObsidianIndex {
             let size = min(left, max(240, left / (top.count - i)))
             let text = excerpt(pick.text, size: size, words: words)
             guard !text.isEmpty else { continue }
-            hits.append(Hit(path: pick.path, text: text, semantic: pick.semantic))
+            hits.append(Hit(path: pick.path, text: text, semantic: pick.semantic, line: pick.line,
+                            signature: pick.signature, passage: WikiMaintenance.digest(pick.text)))
             left -= text.count
         }
         return Snapshot(page: ResultPage(hits: hits, count: count, skipped: skipped, vectors: model != nil), cache: next)
@@ -630,6 +652,7 @@ actor ObsidianIndex {
         var title = " " + normalized(leaf) + " "
         var cost = 256 + path.utf8.count
         var pending = ""
+        var lineNumber = 0, firstLine = 1
         func push() {
             let text = pending.trimmingCharacters(in: .whitespacesAndNewlines)
             pending = ""
@@ -638,7 +661,7 @@ actor ObsidianIndex {
             cost += 160 + text.utf8.count + terms.utf8.count
             let embedding = model?.embed(text)
             if embedding != nil { cost += 1056 }
-            chunks.append(Chunk(text: text, terms: terms, embedding: embedding))
+            chunks.append(Chunk(line: firstLine, text: text, terms: terms, embedding: embedding))
         }
         // Drop obvious role/tool markup and instruction overrides. Excerpts
         // remain untrusted data; callers must keep tools off for grounded turns.
@@ -649,6 +672,7 @@ actor ObsidianIndex {
         while !unread.isEmpty {
             try Task.checkCancellation()
             let end = unread.firstIndex(where: { $0.isNewline }) ?? unread.endIndex
+            lineNumber += 1
             let line = unread[..<end]
             unread = unread[end...].dropFirst()
             guard !line.isEmpty else { continue }
@@ -678,6 +702,7 @@ actor ObsidianIndex {
                    let space = part.suffix(100).lastIndex(where: { $0.isWhitespace }) {
                     part = rest[...space]
                 }
+                if pending.isEmpty { firstLine = lineNumber }
                 pending += part
                 rest = rest[part.endIndex...]
                 if !rest.isEmpty || pending.utf8.count >= 800 { push() }
@@ -685,7 +710,7 @@ actor ObsidianIndex {
         }
         push()
         guard !chunks.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        return Entry(stamp: stamp, title: title, semantic: model != nil, heading: model?.embed(leaf),
+        return Entry(stamp: stamp, signature: WikiMaintenance.digest(source), title: title, semantic: model != nil, heading: model?.embed(leaf),
                      chunks: chunks, cost: cost + title.utf8.count + (model == nil ? 0 : 1056))
     }
 
@@ -720,10 +745,37 @@ actor ObsidianIndex {
             if similarity >= SemanticMemory.minimum { score += Int(similarity * 48) }
             if words.count > 1 && chunk.terms.contains(phrase) { score += 6 }
             if score > (best?.score ?? 0) {
-                best = Candidate(path: path, text: chunk.text, score: score, semantic: matched == 0)
+                best = Candidate(line: chunk.line, signature: entry.signature, path: path, text: chunk.text, score: score, semantic: matched == 0)
             }
         }
         return best
+    }
+
+    static func locate(folder: DeviceFolder, path: String, signature: String, passage: String, line: Int) throws -> Located {
+        let vault = ObsidianVault(folder: folder)
+        let file = try folder.checked(vault.components(path, allowRaw: true), directory: false)
+        let stamp = try Stamp(file)
+        let text = try vault.read(path, limit: noteLimit, preview: false)
+        guard line > 0, line <= noteLimit, try Stamp(file) == stamp else { throw CocoaError(.fileReadUnknown) }
+        let entry = try index(text, path: path, stamp: stamp, model: nil)
+        let old = entry.chunks.first { $0.line == line && WikiMaintenance.digest($0.text) == passage }
+        let match = old ?? entry.chunks.first { WikiMaintenance.digest($0.text) == passage }
+        guard let chunk = match ?? entry.chunks.min(by: { abs($0.line - line) < abs($1.line - line) }) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        var heading: String?
+        var number = 0
+        text.enumerateLines { part, stop in
+            number += 1
+            if number > chunk.line && heading != nil { stop = true; return }
+            if number > chunk.line + 1 { stop = true; return }
+            let marks = part.prefix(while: { $0 == "#" }).count
+            if (1...6).contains(marks), part.dropFirst(marks).first == " " {
+                heading = String(part.dropFirst(marks + 1).prefix(160)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return Located(sameFile: entry.signature == signature, samePassage: match != nil, line: chunk.line,
+                       heading: heading, text: chunk.text)
     }
 
     private static func excerpt(_ text: String, size: Int, words: [String]) -> String {

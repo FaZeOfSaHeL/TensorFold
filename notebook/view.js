@@ -144,7 +144,7 @@ function startNotebook(mount,host,options={}){
       el('div','twocol',
         pane(spread(title('Nächste Schritte'),button('Alle',()=>go('task'),'flat')),...(todos.length?todos.slice(0,4).map(taskRow):[sub('Noch keine offenen Aufgaben.'),button('Aufgabe anlegen',()=>capture('task'))])),
         pane(spread(title('Zuletzt geändert'),button('Alle',()=>{term='';go('find')},'flat')),...(data.length?data.slice(0,5).map(line):[sub('Lege eine Notiz an, um loszulegen.')]))),
-      row(button('Aktualisieren',()=>refresh()),button('Bases-Dashboard anlegen',()=>confirmSave('Dashboard','base',TFBase)),button('Tagesbericht',()=>go('day'))),
+      row(button('Aktualisieren',()=>refresh()),button('Bases-Dashboard anlegen',()=>confirmSave('Dashboard','base',TFBase)),button('Tagesbericht',()=>go('day')),button('Dateien vergleichen',fileComparison)),
       preference,sub('Verknüpfungen, Abfragen und Auswertungen laufen auf diesem Gerät. Nur Speicheraktionen ändern den Vault.'))
   }
   function search(){
@@ -218,6 +218,28 @@ function startNotebook(mount,host,options={}){
       pane(title('Verweise · '+d.out.length),...d.out.slice(0,40).map(line),...d.unresolved.slice(0,10).map(p=>sub('Offen · '+p))),
       pane(title('Rückverweise · '+d.back.length),...d.back.slice(0,40).map(line))))
   }
+  function fileComparison(){
+    frame('diff','Dateien vergleichen')
+    const docs=[null,null],views=[section(),section()]
+    const render=i=>{
+      const pick=button('Datei '+(i+1)+' wählen',async()=>{
+        const result=await host('document',{})
+        if(!result?.text)throw Error('Kein lesbarer Auszug verfügbar.')
+        docs[i]=result
+        render(i)
+      })
+      const d=docs[i]
+      views[i].replaceChildren(pick,...(d?[el('h3','',d.name),d.truncated?sub('Auszug gekürzt'):sub(d.text.length.toLocaleString('de-DE')+' Zeichen'),pre(d.text)]:[blank('PDF, Bürodatei, Text oder Bild')]))
+    }
+    const contents=()=>{
+      if(docs.some(d=>!d))throw Error('Wähle zuerst beide Dokumente.')
+      return docs.map((d,i)=>'[D'+(i+1)+'] '+d.name+'\n'+d.text.slice(0,14800)).join('\n\n')
+    }
+    body.append(row(button('Zurück',back),primary('Unterschiede im Chat prüfen',()=>askAI(contents(),'Vergleiche [D1] mit [D2]. Nenne zu jeder Abweichung die Seitenangabe, soweit vorhanden. Prüfe Summen, Daten und Widersprüche. Weise auf fehlende Informationen hin.','Dokumentenvergleich'))),
+      sub('Dokumente bleiben bis zum Wechsel der Ansicht im Speicher. Für den Chat werden bis zu 14.800 Zeichen je Dokument verwendet.'),el('div','split',...views))
+    render(0);render(1)
+  }
+
   function sideBySide(){
     frame('diff')
     const box=el('div','split'),controls=row(),sets=[]
@@ -577,7 +599,35 @@ function startNotebook(mount,host,options={}){
       sketch.onpointerup=sketch.onpointercancel=()=>{point=null;ink=sketch.toDataURL('image/png').split(',')[1]}
       body.append(sketch,button('Zeichnung leeren',clear,'flat'))
     }
-    if(kind==='source')body.append(sub('Markierte Textstelle aus Safari oder dem PC-Browser einfügen. Der Link wird hier nicht automatisch aufgerufen.'))
+    if(kind==='source'){
+      const preview=section()
+      const request=button('Webseite einlesen',()=>{
+        const target=saved.url.value.trim()
+        let url
+        try{url=new URL(target)}catch{}
+        if(!url||url.protocol!=='https:'||url.username||url.password||/[?&](?:token|key|auth|secret|signature|code|password)=/i.test(url.search))throw Error('Gib zuerst einen öffentlichen HTTPS-Link ohne Zugangsdaten ein.')
+        const confirm=primary('Jetzt abrufen',async()=>{
+          if(target!==saved.url.value.trim())throw Error('URL geändert. Bitte noch einmal prüfen.')
+          const response=await host('clip',{query:target})
+          if(!text.isConnected||target!==saved.url.value.trim())return
+          if(!response?.text)throw Error('Kein lesbarer Text verfügbar.')
+          const article=pre(response.text),take=button('Auswahl oder ganzen Auszug übernehmen',()=>{
+            if(target!==saved.url.value.trim())throw Error('URL geändert. Seite neu laden.')
+            const selected=(root.getSelection?.()||doc.getSelection())?.toString()?.trim()
+            const clip=(selected&&response.text.includes(selected)?selected:response.text).slice(0,52000)
+            const safe=clip.replace(/[\[\]<>!{}|]/g,' ').replace(/[\u0000-\u001f]/g,' ').replace(/\s+/g,' ').trim()
+            if(!name.value)name.value=(response.title||url.hostname).slice(0,120)
+            if(!saved.published.value&&response.published)saved.published.value=response.published.slice(0,10)
+            const content=text.value===defaults?'':text.value
+            text.value=(content+(content?'\n\n':'')+'## Textauswahl\n\n> '+safe+'\n\n## Einordnung\n\n').slice(0,120000)
+            stash();preview.replaceChildren();notify('Auszug übernommen. Vor dem Sichern prüfen.')
+          },'quiet')
+          preview.replaceChildren(el('h3','',response.title||url.hostname),sub('Nur öffentlich lesbarer Text · bis zu 52.000 Zeichen. Markiere eine Passage oder übernimm den Auszug.'),article,take)
+        })
+        preview.replaceChildren(pane(sub('Einmalige Anfrage an die angezeigte Website. Keine anderen Notizfelder werden übermittelt.'),pre(target),row(button('Abbrechen',()=>preview.replaceChildren()),confirm)))
+      })
+      body.append(sub('Markierte Textstelle aus Safari oder dem PC-Browser einfügen oder einen öffentlichen HTTPS-Link abrufen.'),request,preview)
+    }
     body.append(row(use('voice','Diktieren'),use('document','Datei oder Bild'),use('scan','Scannen')),
       label(kind==='source'?'Textauswahl und Einordnung':'Inhalt',text),references,related,row(button('Zurück',back),
       button('Im Chat auswerten',()=>{const v=build();return askAI(v.file,'Fasse den Beleg zusammen, trenne Fakten von Annahmen und nenne nächste Schritte.',v.heading)}),primary('Vorschau',save)))

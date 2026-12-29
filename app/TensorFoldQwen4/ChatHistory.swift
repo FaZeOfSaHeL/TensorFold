@@ -1,5 +1,15 @@
 import Foundation
 
+/// Local provenance only. No raw excerpt is ever written to chat history.
+struct VaultCitation: Identifiable, Codable, Sendable {
+    let id: UUID
+    let vault: UUID
+    let line: Int
+    let signature: String
+    let passage: String
+    let semantic: Bool
+}
+
 struct ToolExecutionRecord: Identifiable, Codable {
     var id = UUID()
     let name: String
@@ -7,6 +17,7 @@ struct ToolExecutionRecord: Identifiable, Codable {
     let output: String
     let durationMs: Double
     let isError: Bool
+    var citations: [VaultCitation]? = nil
 }
 
 struct AttachedDocument: Identifiable, Equatable, Codable {

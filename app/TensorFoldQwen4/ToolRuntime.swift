@@ -337,31 +337,14 @@ enum ToolRuntime {
     }
 
     private static func fetchWebPage(urlStr: String) async -> (String, Bool) {
-        guard let url = URL(string: urlStr.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let scheme = url.scheme?.lowercased(), (scheme == "https" || scheme == "http") else {
-            return ("Error: invalid HTTP/HTTPS URL.", true)
+        guard let link = FoldSearch.address(urlStr.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return ("Öffentliche HTTPS-Adresse ohne Zugangsdaten erforderlich.", true)
         }
         do {
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 15
-            req.setValue("TensorFold-iOS/0.2", forHTTPHeaderField: "User-Agent")
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200..<400).contains(code) else {
-                return ("HTTP error \(code) fetching \(urlStr)", true)
-            }
-            var text = String(decoding: data.prefix(128 * 1024), as: UTF8.self)
-            // Strip script/style blocks and HTML tags cleanly.
-            for pat in [#"(?is)<script[^>]*>.*?</script>"#, #"(?is)<style[^>]*>.*?</style>"#, #"(?is)<[^>]+>"#] {
-                if let re = try? NSRegularExpression(pattern: pat) {
-                    text = re.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: " ")
-                }
-            }
-            let collapsed = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
-            return (String(collapsed.prefix(3500)), false)
-        } catch {
-            return ("Fetch failed: \(error.localizedDescription)", true)
-        }
+            let hits = try await FoldSearch.lookup(link.absoluteString, mode: .full)
+            guard let page = hits.first, page.url == link, page.pageRead else { throw WebIssue.link }
+            return (String(page.snippet.prefix(3500)), false)
+        } catch { return ("Die öffentliche Seite ist nicht als Text erreichbar.", true) }
     }
 }
 
@@ -626,7 +609,7 @@ enum FoldSearch {
         for page in pages {
             let item = candidates[page.index]
             if let source = page.hits.first, source.pageRead, source.url == item.url {
-                read[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true)
+                read[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true, published: source.published)
             }
         }
         try Task.checkCancellation()
@@ -718,12 +701,17 @@ enum FoldSearch {
         if direct != nil {
             var html = String(decoding:data,as:UTF8.self)
             let published = DeepResearch.published(html)
+            var pageTitle = host
+            if let range = html.range(of: #"(?is)<title[^>]*>.{1,2048}?</title>"#, options: .regularExpression) {
+                let name = clean(String(html[range]), 140)
+                if !name.isEmpty { pageTitle = name }
+            }
             if let body = html.range(of: #"(?i)<body\b[^>]*>"#, options: .regularExpression) {
                 html = String(html[body.upperBound...])
             }
             let excerpt = clean(html, mode == .deep ? 52_000 : 3000)
             guard !excerpt.isEmpty else { throw WebIssue.link }
-            return [SearchHit(title: host, url: url, snippet: excerpt, pageRead: true, published: published)]
+            return [SearchHit(title: pageTitle, url: url, snippet: excerpt, pageRead: true, published: published)]
         }
         return try parse(data, limit: mode == .deep ? 8 : (mode == .full ? 6 : 5))
     }

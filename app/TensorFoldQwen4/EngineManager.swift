@@ -1747,7 +1747,8 @@ final class EngineManager: ObservableObject {
                 // attachment, web query, tool argument or part of the chat summary.
                 self.messages[assistantIdx].toolRecords.append(ToolExecutionRecord(
                     name: "obsidian", argumentsSummary: knowledge.info,
-                    output: knowledge.sources.joined(separator: "\n"), durationMs: 0, isError: knowledge.incomplete))
+                    output: knowledge.sources.joined(separator: "\n"), durationMs: 0, isError: knowledge.incomplete,
+                    citations: knowledge.citations))
             }
             let hasNotes = !knowledge.snippets.isEmpty
             let useTools = permitsTools && !hasNotes
