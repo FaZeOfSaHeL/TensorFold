@@ -8,6 +8,7 @@ struct ChatTests {
         try runCloudTests()
         try runTableDataTests()
         runCommandTests()
+        try runDownloadTests()
         #if canImport(Compression)
         try runOfficeTests()
         #endif

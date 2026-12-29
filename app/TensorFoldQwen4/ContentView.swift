@@ -63,7 +63,10 @@ struct ContentView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            HistoryNotice()
+            VStack(spacing: 0) {
+                HistoryNotice()
+                DownloadStrip()
+            }
         }
         .tint(Color.foldAccent)
         .onGeometryChange(for: FoldDisplayMetrics.self) { proxy in
@@ -534,21 +537,6 @@ struct ModelsView: View {
                 FoldBanner(title: modelStatus, detail: modelDetail,
                            symbol: engine.loadedModelName == nil ? "square.stack.3d.up.fill" : "checkmark.circle.fill")
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                if engine.isDownloading || !engine.downloadStatus.isEmpty {
-                    Section("Übertragung") {
-                        if engine.isDownloading {
-                            ProgressView(value: engine.downloadProgress) {
-                                Text("Download")
-                            } currentValueLabel: {
-                                Text(engine.downloadProgress, format: .percent.precision(.fractionLength(1))).monospacedDigit()
-                            }
-                        }
-                        Text(engine.downloadStatus).font(.caption).foregroundStyle(.secondary)
-                        if engine.isDownloading {
-                            Button("Download abbrechen", role: .destructive) { engine.cancelDownload() }
-                        }
-                    }
-                }
                 Section("Auf diesem Gerät") {
                     if engine.isLoadingModel {
                         VStack(alignment: .leading, spacing: 6) {
@@ -689,22 +677,29 @@ struct ModelsView: View {
                         }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .disabled(engine.isDownloading)
 
-                    Button {
-                        isFieldFocused = false
-                        dismissKeyboard()
-                        engine.downloadPackFromHuggingFace()
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.down.circle.fill")
-                            Text(engine.isDownloading ? "Download läuft" : (installed ? "Download prüfen oder fortsetzen" : "Modell herunterladen"))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                        .frame(maxWidth: .infinity)
+                    if engine.downloadTelemetry.source == "hf" && engine.downloadTelemetry.phase != "idle" &&
+                        (engine.isDownloading || engine.downloadTelemetry.model == selectedHfShortName) {
+                        DownloadPanel()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(engine.isDownloading || engine.hfRepoId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if !(engine.isDownloading && engine.downloadTelemetry.source == "hf") {
+                        Button {
+                            isFieldFocused = false
+                            dismissKeyboard()
+                            engine.downloadPackFromHuggingFace()
+                        } label: {
+                            HStack {
+                                Image(systemName: "arrow.down.circle.fill")
+                                Text(huggingFaceAction)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(engine.isDownloading || engine.isFetchingLanPacks || engine.hfRepoId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
 
                 }
 
@@ -719,6 +714,7 @@ struct ModelsView: View {
                         }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .disabled(engine.isDownloading || engine.isFetchingLanPacks)
                     Button {
                         isFieldFocused = false
                         dismissKeyboard()
@@ -731,7 +727,15 @@ struct ModelsView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(engine.isFetchingLanPacks || engine.downloadURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(engine.isDownloading || engine.isFetchingLanPacks || engine.downloadURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if engine.downloadTelemetry.phase == "idle" && !engine.downloadStatus.isEmpty {
+                        Text(engine.downloadStatus).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if engine.downloadTelemetry.source == "lan" && engine.downloadTelemetry.phase != "idle" &&
+                        !engine.lanPacks.contains(where: { $0.name == engine.downloadTelemetry.model }) {
+                        DownloadPanel()
+                    }
 
                     if !engine.lanPacks.isEmpty {
                         ForEach(engine.lanPacks) { pack in
@@ -762,7 +766,11 @@ struct ModelsView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .disabled(engine.isDownloading)
+                            .disabled(engine.isDownloading || engine.isFetchingLanPacks)
+                            if engine.downloadTelemetry.source == "lan" && engine.downloadTelemetry.model == pack.name &&
+                                engine.downloadTelemetry.phase != "idle" {
+                                DownloadPanel()
+                            }
                         }
                     } else {
                         Button("Standardmodell aus dem Netzwerk laden") {
@@ -770,7 +778,7 @@ struct ModelsView: View {
                             dismissKeyboard()
                             engine.downloadPackFromLAN()
                         }
-                        .disabled(engine.isDownloading || engine.downloadURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(engine.isDownloading || engine.isFetchingLanPacks || engine.downloadURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } }
             }
@@ -795,6 +803,9 @@ struct ModelsView: View {
                 }
             }
             .navigationTitle("Modelle").navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if engine.downloadTelemetry.source == "lan" && engine.downloadTelemetry.phase != "idle" { lan = true }
+            }
             .confirmationDialog("Modell vom Gerät löschen?", isPresented: Binding(
                 get: { modelForDeletion != nil },
                 set: { if !$0 { modelForDeletion = nil } }
@@ -805,6 +816,15 @@ struct ModelsView: View {
                 Text("„\(model.name)“ wird entfernt. Deine Chats bleiben erhalten.")
             }
         }
+    }
+
+    private var huggingFaceAction: String {
+        let last = engine.downloadTelemetry
+        if last.source == "hf", last.model == selectedHfShortName {
+            if last.phase == "paused" { return "Download fortsetzen" }
+            if last.phase == "failed" { return "Erneut versuchen" }
+        }
+        return installed ? "Download prüfen oder fortsetzen" : "Modell herunterladen"
     }
 }
 
@@ -1614,7 +1634,7 @@ private struct ChatMessageRow: View {
 
 }
 
-private extension Color {
+extension Color {
     static let foldAccent = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
         ? UIColor(red: 0.41, green: 0.90, blue: 0.79, alpha: 1)

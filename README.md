@@ -1,12 +1,10 @@
-# TensorFold 0.9.0 · Build 21
-
-[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/TensorFold-0.9.0-Build21-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52422154536)
-
-SHA-256 `fdef9f1234f1ba1483f057bdee6f207ae073f8998e8f6a964c9341e932e66579`
-
-Sichere deine Daten vor dem Aktualisieren. Speichere die IPA direkt und öffne sie in ESign. Behalte für ein Update die bisherige Bundle-ID und dasselbe passende Signierprofil bei. Lösche die vorhandene App vorher nicht. Die IPA enthält kein Modell.
+# TensorFold 0.9.1 · Build 22
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## Neu in Build 22
+
+Der Fortschritt beim Modell-Download erscheint direkt am Download und in einer kompakten Anzeige. Tippe auf die Anzeige, um Einzelheiten zu sehen. Bei noch unbekannter Größe zeigt die App den aktuellen Schritt an. Lass TensorFold während langer Übertragungen im Vordergrund. Wähle nach einer Unterbrechung dasselbe Paket, um vorhandene Teildateien zu nutzen.
 
 ## Neu in Build 21
 

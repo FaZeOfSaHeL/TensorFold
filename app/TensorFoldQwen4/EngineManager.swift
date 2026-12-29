@@ -510,6 +510,8 @@ final class EngineManager: ObservableObject {
     @Published var isDownloading = false
     @Published var downloadProgress: Double = 0
     @Published var downloadStatus = ""
+    @Published private(set) var downloadTelemetry = DownloadTelemetry()
+    private var activeAttempt: UUID?
     @Published var lanPacks: [LanPackInfo] = []
     @Published var isFetchingLanPacks = false
 
@@ -2119,11 +2121,13 @@ final class EngineManager: ObservableObject {
     }
 
     func cancelDownload() {
+        guard isDownloading else { return }
+        activeAttempt = nil
         activeDownloadTask?.cancel()
-        activeDownloadTask = nil
-        isDownloading = false
-        downloadStatus = "Download gestoppt. Bisherige Daten können weiterverwendet werden."
-        UIApplication.shared.isIdleTimerDisabled = false
+        // Keep the transfer slot until URLSession has closed the old writer.
+        downloadTelemetry.phase = "paused"
+        downloadTelemetry.speed = 0
+        downloadStatus = "Download wird gestoppt …"
     }
 
     private final class StreamingFileDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
@@ -2137,7 +2141,9 @@ final class EngineManager: ObservableObject {
         private var lastProgressEmit = Date.distantPast
         private var speedWindowStart = Date()
         private var speedWindowBytes: UInt64 = 0
-        private var currentSpeedMBs: Double = 0
+        private var bytesPerSecond: Double = 0
+        private var responseSize: UInt64?
+        private var compareUntil: UInt64 = 0
         private var lastDataTime = Date()
         private var stallTimer: DispatchSourceTimer?
         private var stalledOut = false
@@ -2167,7 +2173,7 @@ final class EngineManager: ObservableObject {
             self.lastDataTime = Date()
             self.speedWindowStart = Date()
             self.speedWindowBytes = 0
-            self.currentSpeedMBs = 0
+            self.bytesPerSecond = 0
             self.stalledOut = false
             self.httpError = nil
             self.finished = false
@@ -2175,7 +2181,7 @@ final class EngineManager: ObservableObject {
             let cfg = URLSessionConfiguration.default
             cfg.timeoutIntervalForRequest = 45
             cfg.timeoutIntervalForResource = 14400
-            cfg.waitsForConnectivity = true
+            cfg.waitsForConnectivity = false
             cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
             cfg.urlCache = nil
 
@@ -2185,6 +2191,7 @@ final class EngineManager: ObservableObject {
             let session = URLSession(configuration: cfg, delegate: self, delegateQueue: delegateQueue)
 
             var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
+            req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
             if resumeOffset > 0 {
                 req.setValue("bytes=\(resumeOffset)-", forHTTPHeaderField: "Range")
             }
@@ -2197,7 +2204,7 @@ final class EngineManager: ObservableObject {
                     self.activeTask = task
                     self.startStallWatchdog(task: task)
                     self.stateLock.unlock()
-                    task.resume()
+                    if Task.isCancelled { task.cancel() } else { task.resume() }
                 }
             } onCancel: {
                 self.cancel()
@@ -2227,8 +2234,8 @@ final class EngineManager: ObservableObject {
         private func cleanup(session: URLSession) {
             stallTimer?.cancel()
             stallTimer = nil
-            try? fileHandle?.synchronize()
-            try? fileHandle?.close()
+            do { try fileHandle?.synchronize() } catch { if httpError == nil { httpError = error } }
+            do { try fileHandle?.close() } catch { if httpError == nil { httpError = error } }
             fileHandle = nil
             session.invalidateAndCancel()
         }
@@ -2244,46 +2251,56 @@ final class EngineManager: ObservableObject {
                 return
             }
 
-            let fm = FileManager.default
-            if http.statusCode == 206 && startOffset > 0 {
-                do {
-                    let fh = try FileHandle(forWritingTo: destPartURL)
-                    try fh.seekToEnd()
-                    fileHandle = fh
-                    receivedBytes = startOffset
-                    completionHandler(.allow)
-                } catch {
-                    httpError = error
-                    completionHandler(.cancel)
+            do {
+                responseSize = try DownloadTelemetry.responseSize(
+                    status: http.statusCode, range: http.value(forHTTPHeaderField: "Content-Range"),
+                    length: response.expectedContentLength, offset: startOffset, expected: expectedSize)
+                if let encoding = http.value(forHTTPHeaderField: "Content-Encoding"), encoding.lowercased() != "identity" {
+                    throw DownloadTelemetry.problem(12, "Der Server liefert keine unveränderten Dateibytes.")
                 }
-            } else if http.statusCode == 200 {
-                if fm.fileExists(atPath: destPartURL.path) {
-                    try? fm.removeItem(at: destPartURL)
+                let fm = FileManager.default
+                if !fm.fileExists(atPath: destPartURL.path) {
+                    try Data().write(to: destPartURL, options: .withoutOverwriting)
                 }
-                fm.createFile(atPath: destPartURL.path, contents: nil)
-                do {
-                    fileHandle = try FileHandle(forWritingTo: destPartURL)
+                let fh = try FileHandle(forUpdating: destPartURL)
+                fileHandle = fh
+                let local = try fh.seekToEnd()
+                if http.statusCode == 206 && startOffset > 0 {
+                    guard local == startOffset else { throw DownloadTelemetry.problem(416, "Die Teildatei hat sich geändert.") }
+                } else {
+                    // A server ignoring Range sends the full file. Compare the
+                    // existing prefix and keep it even if this attempt fails.
+                    compareUntil = local
                     receivedBytes = 0
-                    startOffset = 0
-                    completionHandler(.allow)
-                } catch {
-                    httpError = error
-                    completionHandler(.cancel)
+                    try fh.seek(toOffset: 0)
                 }
-            } else if http.statusCode == 416 {
-                // Range not satisfiable: stale partial file; clear it so retry starts cleanly.
-                try? fm.removeItem(at: destPartURL)
-                httpError = NSError(domain: "HF", code: 416, userInfo: [NSLocalizedDescriptionKey: "HTTP 416 · Abweichende Dateigröße. Download startet neu."])
-                completionHandler(.cancel)
-            } else {
-                httpError = NSError(domain: "HF", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode) beim Herunterladen"])
+                speedWindowStart = Date()
+                completionHandler(.allow)
+            } catch {
+                httpError = error
                 completionHandler(.cancel)
             }
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            guard httpError == nil, let fileHandle else { return }
             do {
-                try fileHandle?.write(contentsOf: data)
+                let next = receivedBytes + UInt64(data.count)
+                guard next <= (responseSize ?? 512 * 1024 * 1024 * 1024) else {
+                    throw DownloadTelemetry.problem(12, "Mehr Daten als in der Dateiliste angegeben.")
+                }
+                var matching = 0
+                if receivedBytes < compareUntil {
+                    let n = Int(min(UInt64(data.count), compareUntil - receivedBytes))
+                    if let prefix = try fileHandle.read(upToCount: n), prefix == data.prefix(n) {
+                        matching = n
+                    } else {
+                        try fileHandle.truncate(atOffset: receivedBytes)
+                        try fileHandle.seek(toOffset: receivedBytes)
+                        compareUntil = receivedBytes
+                    }
+                }
+                if matching < data.count { try fileHandle.write(contentsOf: data.dropFirst(matching)) }
             } catch {
                 httpError = error
                 dataTask.cancel()
@@ -2298,14 +2315,15 @@ final class EngineManager: ObservableObject {
             speedWindowBytes += UInt64(data.count)
 
             let winDt = now.timeIntervalSince(speedWindowStart)
-            if winDt >= 1.0 {
-                currentSpeedMBs = (Double(speedWindowBytes) / (1024.0 * 1024.0)) / winDt
+            if winDt >= 0.75 {
+                let current = Double(speedWindowBytes) / winDt
+                bytesPerSecond = bytesPerSecond > 0 ? 0.65 * bytesPerSecond + 0.35 * current : current
                 speedWindowStart = now
                 speedWindowBytes = 0
             }
             if now.timeIntervalSince(lastProgressEmit) >= 0.25 {
                 lastProgressEmit = now
-                onProgress(receivedBytes, currentSpeedMBs)
+                onProgress(receivedBytes, bytesPerSecond)
             }
         }
 
@@ -2323,103 +2341,236 @@ final class EngineManager: ObservableObject {
             stateLock.unlock()
 
             let finalBytes = receivedBytes
+            if error == nil && httpError == nil && finalBytes < compareUntil && responseSize == finalBytes {
+                do { try fileHandle?.truncate(atOffset: finalBytes) } catch { httpError = error }
+            }
             cleanup(session: session)
 
             if let hErr = httpError {
                 cont?.resume(throwing: hErr)
             } else if wasStall {
-                cont?.resume(throwing: NSError(domain: "HF", code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "Verbindung unterbrochen. Seit 30 Sekunden keine Daten empfangen."]))
+                cont?.resume(throwing: DownloadTelemetry.problem(NSURLErrorTimedOut, "Seit 30 Sekunden keine Daten empfangen."))
             } else if let err = error {
                 if (err as NSError).code == NSURLErrorCancelled && Task.isCancelled {
                     cont?.resume(throwing: CancellationError())
                 } else {
                     cont?.resume(throwing: err)
                 }
-            } else if expectedSize > 0 && finalBytes < expectedSize {
-                cont?.resume(throwing: NSError(domain: "HF", code: 11, userInfo: [NSLocalizedDescriptionKey: "Download unvollständig (\(finalBytes)/\(expectedSize) Bytes)"]))
+            } else if (responseSize != nil && finalBytes != responseSize) || (responseSize == nil && finalBytes < compareUntil) {
+                cont?.resume(throwing: DownloadTelemetry.problem(11, "Download unvollständig. Bisher geladen: \(finalBytes) Bytes."))
             } else {
-                onProgress(finalBytes, currentSpeedMBs)
                 cont?.resume(returning: finalBytes)
             }
         }
     }
 
-    private func downloadFileWithResume(
-        from fileURL: URL,
-        target: URL,
-        expected: UInt64,
-        fileName: String,
-        fileIndex: Int,
-        fileCount: Int,
-        completedBaseBytes: UInt64,
-        totalBytes: UInt64
-    ) async throws -> UInt64 {
+    private func downloadFileWithResume(from url: URL, target: URL, expected: UInt64, base: UInt64) async throws -> UInt64 {
         let fm = FileManager.default
-        let partURL = target.appendingPathExtension("part")
-        let maxAttempts = 10
-
-        for attempt in 1...maxAttempts {
-            try Task.checkCancellation()
-
-            var existingPart: UInt64 = 0
-            if let attrs = try? fm.attributesOfItem(atPath: partURL.path),
-               let sz = attrs[.size] as? UInt64 {
-                if expected > 0 && sz == expected {
-                    if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-                    try fm.moveItem(at: partURL, to: target)
-                    return expected
-                } else if expected > 0 && sz > expected {
-                    try? fm.removeItem(at: partURL)
-                    existingPart = 0
-                } else {
-                    existingPart = sz
-                }
-            }
-
-            let totGiB = Double(totalBytes) / giB
-            let expMB = Double(expected) / (1024.0 * 1024.0)
-            let downloader = StreamingFileDownloader(partURL: partURL, expectedSize: expected) { recBytes, speedMBs in
-                let overall = min(totalBytes, completedBaseBytes + recBytes)
-                let prog = min(1.0, Double(overall) / Double(totalBytes))
-                let recMB = Double(recBytes) / (1024.0 * 1024.0)
-                let ovGiB = Double(overall) / giB
-                let speedStr = speedMBs > 0.05 ? String(format: "%.1f MB/s", speedMBs) : "Verbinde …"
-                Task { @MainActor in
-                    self.downloadProgress = prog
-                    self.downloadStatus = String(
-                        format: "%@ (%.0f / %.0f MB, %@) | %.2f / %.2f GiB (%d/%d)",
-                        fileName, recMB, expMB, speedStr, ovGiB, totGiB, fileIndex + 1, fileCount
-                    )
-                }
-            }
-
-            do {
-                let got = try await downloader.downloadOnce(from: fileURL, resumeOffset: existingPart)
-                _ = try ModelDiscovery.downloadTarget(in: target.deletingLastPathComponent(), name: fileName)
-                if fm.fileExists(atPath: target.path) {
-                    try fm.removeItem(at: target)
-                }
-                try fm.moveItem(at: partURL, to: target)
-                return got
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                if Task.isCancelled { throw CancellationError() }
-                if attempt == maxAttempts {
-                    throw error
-                }
-                let resumeMB = Double((try? fm.attributesOfItem(atPath: partURL.path)[.size] as? UInt64) ?? existingPart) / (1024.0 * 1024.0)
-                let waitSec = min(8, attempt * 2)
-                await MainActor.run {
-                    self.downloadStatus = String(
-                        format: "%@ ab %.0f MB fortsetzen (Versuch %d/%d in %d s: %@)",
-                        fileName, resumeMB, attempt, maxAttempts, waitSec, error.localizedDescription
-                    )
-                }
-                try await Task.sleep(nanoseconds: UInt64(waitSec) * 1_000_000_000)
+        let part = target.appendingPathExtension("part")
+        let name = target.lastPathComponent
+        let transfer = downloadTelemetry.id
+        var fullRequest = false
+        let attempts = 4
+        func commit() throws {
+            _ = try ModelDiscovery.downloadTarget(in: target.deletingLastPathComponent(), name: name)
+            if fm.fileExists(atPath: target.path) {
+                _ = try fm.replaceItemAt(target, withItemAt: part)
+            } else {
+                try fm.moveItem(at: part, to: target)
             }
         }
-        throw NSError(domain: "HF", code: 12, userInfo: [NSLocalizedDescriptionKey: "Zu viele Versuche für \(fileName)"])
+        func partialSize() -> UInt64 {
+            let attrs = try? fm.attributesOfItem(atPath: part.path)
+            return (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+        }
+
+        for attempt in 1...attempts {
+            try Task.checkCancellation()
+            _ = try ModelDiscovery.downloadTarget(in: target.deletingLastPathComponent(), name: name)
+            let local = partialSize()
+            if expected > 0 && local == expected && !fullRequest {
+                try commit()
+                return expected
+            }
+            if expected > 0 && local > expected { fullRequest = true }
+            let offset = fullRequest ? 0 : local
+            let attemptID = UUID()
+            activeAttempt = attemptID
+            downloadTelemetry.phase = "connecting"
+            downloadTelemetry.lastActivity = Date()
+            downloadTelemetry.bytes = Int64(clamping: base + offset)
+            downloadTelemetry.speed = 0
+            downloadProgress = downloadTelemetry.fraction
+            downloadStatus = offset > 0 ? "Setze \(name) fort …" : "Verbinde für \(name) …"
+            let worker = StreamingFileDownloader(partURL: part, expectedSize: expected) { [weak self] bytes, speed in
+                let receivedAt = Date()
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeAttempt == attemptID, self.downloadTelemetry.id == transfer,
+                          self.isDownloading, receivedAt >= self.downloadTelemetry.lastActivity else { return }
+                    var info = self.downloadTelemetry
+                    info.phase = "downloading"
+                    info.lastActivity = receivedAt
+                    info.bytes = Int64(clamping: base + bytes)
+                    info.speed = speed
+                    self.downloadTelemetry = info
+                    self.downloadProgress = info.fraction
+                    self.downloadStatus = "Empfange \(name) · Datei \(info.index) von \(info.count)"
+                }
+            }
+            do {
+                let received = try await worker.downloadOnce(from: url, resumeOffset: offset)
+                activeAttempt = nil
+                try Task.checkCancellation()
+                guard partialSize() == received else {
+                    throw DownloadTelemetry.problem(11, "Die Größe der gespeicherten Datei weicht ab.")
+                }
+                try commit()
+                return received
+            } catch {
+                activeAttempt = nil
+                let current = partialSize()
+                let useful = expected > 0 && current > expected ? 0 : current
+                downloadTelemetry.bytes = Int64(clamping: base + useful)
+                downloadProgress = downloadTelemetry.fraction
+                downloadTelemetry.speed = 0
+                try Task.checkCancellation()
+                guard attempt < attempts, DownloadTelemetry.canRetry(error) else { throw error }
+                if (error as NSError).code == 416 { fullRequest = true }
+                let wait = 1 << attempt
+                downloadTelemetry.phase = "retrying"
+                downloadStatus = "\(DownloadTelemetry.failure(error)) Versuch \(attempt + 1)/\(attempts) in \(wait) s."
+                try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+            }
+        }
+        throw DownloadTelemetry.problem(12, "Zu viele Versuche für \(name).")
+    }
+
+    private struct PackPlan: Sendable {
+        let name: String
+        let filesBase: String
+        let files: [(String, UInt64)]
+        let total: UInt64?
+    }
+
+    private nonisolated static func readPackPlan(source: String, manifest: URL, base: String, name: String) async throws -> PackPlan {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 45
+        cfg.waitsForConnectivity = false
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await modelManifest(manifest, session: session)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else {
+            _ = try DownloadTelemetry.responseSize(status: http.statusCode, range: nil, length: -1, offset: 0, expected: 0)
+            throw URLError(.badServerResponse)
+        }
+        var files: [(String, UInt64)]
+        var folder = name
+        var filesBase = base
+        if source == "hf" {
+            struct Sibling: Decodable { let rfilename: String; let size: UInt64? }
+            struct Repository: Decodable { let siblings: [Sibling]; let sha: String? }
+            let repo = try JSONDecoder().decode(Repository.self, from: data)
+            if let sha = repo.sha, sha.count == 40, sha.allSatisfy({ $0.isHexDigit }) {
+                filesBase += "/" + sha
+            } else {
+                filesBase += "/main"
+            }
+            files = repo.siblings.compactMap { item in
+                let n = item.rfilename
+                guard !n.contains("/"), !n.hasPrefix("."), n != "README.md" else { return nil }
+                return (n, item.size ?? 0)
+            }
+        } else {
+            struct Item: Decodable { let name: String; let size: UInt64 }
+            struct Manifest: Decodable { let model_name: String; let files: [Item] }
+            let pack = try JSONDecoder().decode(Manifest.self, from: data)
+            folder = pack.model_name
+            files = pack.files.map { ($0.name, $0.size) }
+        }
+        guard !files.isEmpty else { throw DownloadTelemetry.problem(12, "Keine Modelldateien gefunden.") }
+        let total = try ModelDiscovery.downloadSize(files)
+        files.sort { a, b in
+            if (a.0 == "config.json") != (b.0 == "config.json") { return a.0 != "config.json" }
+            return a.1 == b.1 ? a.0 < b.0 : a.1 < b.1
+        }
+        return PackPlan(name: folder, filesBase: filesBase, files: files, total: files.contains { $0.1 == 0 } ? nil : total)
+    }
+
+    private func startPackDownload(source: String, manifest: URL, base: String, name: String) {
+        guard activeDownloadTask == nil, !isDownloading, !isFetchingLanPacks else { return }
+        var initial = DownloadTelemetry(source: source, model: name)
+        initial.phase = "connecting"
+        downloadTelemetry = initial
+        let transfer = initial.id
+        isDownloading = true
+        downloadProgress = 0
+        downloadStatus = source == "hf" ? "Dateiliste von Hugging Face wird geladen …" : "Lade Dateiliste für \(name) …"
+        lastError = nil
+        UIApplication.shared.isIdleTimerDisabled = true
+        activeDownloadTask = Task { @MainActor in
+            defer {
+                if self.downloadTelemetry.id == transfer {
+                    self.activeAttempt = nil
+                    self.activeDownloadTask = nil
+                    self.downloadTelemetry.speed = 0
+                    self.isDownloading = false
+                    UIApplication.shared.isIdleTimerDisabled = self.isGenerating
+                }
+            }
+            do {
+                try Task.checkCancellation()
+                let plan = try await Self.readPackPlan(source: source, manifest: manifest, base: base, name: name)
+                try Task.checkCancellation()
+                let dir = try ModelDiscovery.downloadDirectory(root: self.modelsRootURL, name: plan.name)
+                self.downloadTelemetry.model = plan.name
+                self.downloadTelemetry.total = plan.total.map { Int64($0) }
+                self.downloadTelemetry.count = plan.files.count
+                var done: UInt64 = 0
+                for (idx, entry) in plan.files.enumerated() {
+                    try Task.checkCancellation()
+                    let (file, expected) = entry
+                    self.downloadTelemetry.index = idx + 1
+                    self.downloadTelemetry.file = file
+                    let target = try ModelDiscovery.downloadTarget(in: dir, name: file)
+                    let attrs = try? FileManager.default.attributesOfItem(atPath: target.path)
+                    let size = (attrs?[.size] as? NSNumber)?.uint64Value
+                    if expected > 0, size == expected {
+                        done += expected
+                        self.downloadStatus = "Größe geprüft · \(file)"
+                    } else {
+                        let encoded = file.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? file
+                        guard let url = URL(string: "\(plan.filesBase)/\(encoded)") else { throw URLError(.badURL) }
+                        let actual = try await self.downloadFileWithResume(from: url, target: target, expected: expected, base: done)
+                        done += actual
+                        self.downloadStatus = "Geladen · \(file)"
+                    }
+                    self.downloadTelemetry.bytes = Int64(clamping: done)
+                    self.downloadTelemetry.lastActivity = Date()
+                    self.downloadProgress = self.downloadTelemetry.fraction
+                    if idx % 16 == 0 { await Task.yield() }
+                }
+                try Task.checkCancellation()
+                self.downloadTelemetry.phase = "completed"
+                self.downloadTelemetry.total = Int64(clamping: done)
+                self.downloadProgress = 1
+                self.downloadStatus = "\(plan.name) geladen · \(ByteCountFormatter.string(fromByteCount: Int64(clamping: done), countStyle: .file))"
+                self.refreshLocalModels()
+            } catch {
+                guard self.downloadTelemetry.id == transfer else { return }
+                if Task.isCancelled || error is CancellationError {
+                    self.downloadTelemetry.phase = "paused"
+                    self.downloadStatus = "Pausiert. Die bisherigen Daten bleiben erhalten. Zum Fortsetzen erneut laden."
+                } else {
+                    self.downloadTelemetry.phase = "failed"
+                    let reason = DownloadTelemetry.failure(error)
+                    self.lastError = "Download fehlgeschlagen. \(reason)"
+                    self.downloadStatus = "Download fehlgeschlagen. \(reason) Zum Fortsetzen erneut laden."
+                }
+            }
+        }
     }
 
     private nonisolated static func modelManifest(_ url: URL, session: URLSession) async throws -> (Data, URLResponse) {
@@ -2428,6 +2579,7 @@ final class EngineManager: ObservableObject {
         guard response.expectedContentLength <= Int64(limit) else { throw CocoaError(.fileReadTooLarge) }
         var data = Data()
         for try await byte in bytes {
+            if data.count % 16384 == 0 { try Task.checkCancellation() }
             guard data.count < limit else { throw CocoaError(.fileReadTooLarge) }
             data.append(byte)
         }
@@ -2435,7 +2587,7 @@ final class EngineManager: ObservableObject {
     }
 
     func downloadPackFromHuggingFace() {
-        guard !isDownloading else { return }
+        guard !isDownloading, !isFetchingLanPacks else { return }
         let repo = hfRepoId.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = repo.components(separatedBy: "/")
         guard parts.count == 2, parts.allSatisfy(ModelDiscovery.validComponent) else {
@@ -2446,121 +2598,8 @@ final class EngineManager: ObservableObject {
             lastError = "Ungültiger Hugging-Face-Projektname"
             return
         }
-        isDownloading = true
-        downloadProgress = 0
-        downloadStatus = "Dateiliste von Hugging Face wird geladen …"
-        lastError = nil
-        UIApplication.shared.isIdleTimerDisabled = true
-
-        let folderName = repo.split(separator: "/").last.map(String.init) ?? "Qwen4-iOS"
-        let rootURL = modelsRootURL
-
-        activeDownloadTask = Task.detached {
-            defer {
-                Task { @MainActor in
-                    UIApplication.shared.isIdleTimerDisabled = false
-                    self.activeDownloadTask = nil
-                }
-            }
-            let cfg = URLSessionConfiguration.default
-            cfg.timeoutIntervalForRequest = 45
-            cfg.timeoutIntervalForResource = 120
-            cfg.waitsForConnectivity = true
-            let apiSession = URLSession(configuration: cfg)
-            defer { apiSession.finishTasksAndInvalidate() }
-
-            do {
-                let (data, resp) = try await Self.modelManifest(apiURL, session: apiSession)
-                guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-                    throw NSError(domain: "HF", code: 1, userInfo: [NSLocalizedDescriptionKey: "Hugging Face meldet einen Fehler für \(repo)"])
-                }
-                struct HfSibling: Decodable {
-                    let rfilename: String
-                    let size: UInt64?
-                }
-                struct HfModelInfo: Decodable {
-                    let siblings: [HfSibling]
-                }
-                let info = try JSONDecoder().decode(HfModelInfo.self, from: data)
-                let wanted = info.siblings
-                    .filter { s in
-                        let n = s.rfilename
-                        return !n.contains("/") && !n.hasPrefix(".") && n != "README.md" && n != ".gitattributes"
-                    }
-                    .sorted { a, b in
-                        if (a.rfilename == "config.json") != (b.rfilename == "config.json") {
-                            return a.rfilename != "config.json"
-                        }
-                        return (a.size ?? 0) < (b.size ?? 0)
-                    }
-                guard !wanted.isEmpty else {
-                    throw NSError(domain: "HF", code: 2, userInfo: [NSLocalizedDescriptionKey: "Keine Modelldateien gefunden in \(repo)"])
-                }
-
-                let totalBytes = try ModelDiscovery.downloadSize(wanted.map { ($0.rfilename, $0.size ?? 0) })
-                let destDir = try ModelDiscovery.downloadDirectory(root: rootURL, name: folderName)
-                var doneBytes: UInt64 = 0
-
-                for (idx, item) in wanted.enumerated() {
-                    try Task.checkCancellation()
-                    let target = try ModelDiscovery.downloadTarget(in: destDir, name: item.rfilename)
-                    let expected = item.size ?? 0
-                    if expected > 0,
-                       let attrs = try? FileManager.default.attributesOfItem(atPath: target.path),
-                       let existing = attrs[.size] as? UInt64, existing == expected {
-                        doneBytes += expected
-                        let prog = min(1.0, Double(doneBytes) / Double(totalBytes))
-                        let doneGiB = Double(doneBytes) / giB
-                        let totGiB = Double(totalBytes) / giB
-                        await MainActor.run {
-                            self.downloadProgress = prog
-                            self.downloadStatus = String(format: "Größe geprüft · %@ | %.2f / %.2f GiB (%d/%d)", item.rfilename, doneGiB, totGiB, idx + 1, wanted.count)
-                        }
-                        continue
-                    }
-
-                    let encoded = item.rfilename.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? item.rfilename
-                    guard let fileURL = URL(string: "https://huggingface.co/\(repo)/resolve/main/\(encoded)") else {
-                        throw URLError(.badURL)
-                    }
-                    let actual = try await self.downloadFileWithResume(
-                        from: fileURL,
-                        target: target,
-                        expected: expected,
-                        fileName: item.rfilename,
-                        fileIndex: idx,
-                        fileCount: wanted.count,
-                        completedBaseBytes: doneBytes,
-                        totalBytes: totalBytes
-                    )
-                    doneBytes += actual
-                    let doneGiB = Double(doneBytes) / giB
-                    let totGiB = Double(totalBytes) / giB
-                    await MainActor.run { [doneBytes] in
-                        self.downloadProgress = min(1.0, Double(doneBytes) / Double(totalBytes))
-                        self.downloadStatus = String(format: "Geladen: %.2f / %.2f GiB (%d/%d Dateien)", doneGiB, totGiB, idx + 1, wanted.count)
-                    }
-                }
-
-                await MainActor.run { [doneBytes] in
-                    self.isDownloading = false
-                    self.downloadProgress = 1.0
-                    self.downloadStatus = "Geladen \(folderName) (\(String(format: "%.2f GiB", Double(doneBytes) / giB)))"
-                    self.refreshLocalModels()
-                }
-            } catch is CancellationError {
-                await MainActor.run {
-                    self.isDownloading = false
-                    self.downloadStatus = "Download gestoppt. Der bisherige Fortschritt bleibt erhalten."
-                }
-            } catch {
-                await MainActor.run {
-                    self.isDownloading = false
-                    self.lastError = "Download von Hugging Face fehlgeschlagen: \(error.localizedDescription)"
-                    self.downloadStatus = "Pausiert. Zum Fortsetzen erneut auf „Laden“ tippen."
-                }
-            }
-        }
+        let folderName = parts[1]
+        startPackDownload(source: "hf", manifest: apiURL, base: "https://huggingface.co/\(repo)/resolve", name: folderName)
     }
 
     private func normalizedLanBaseURL() -> String? {
@@ -2576,11 +2615,13 @@ final class EngineManager: ObservableObject {
     }
 
     func fetchLanPacks() {
-        guard !isFetchingLanPacks else { return }
+        guard !isFetchingLanPacks, !isDownloading else { return }
         guard let baseStr = normalizedLanBaseURL(), let packsURL = URL(string: "\(baseStr)/packs.json") else {
             lastError = "Ungültige Serveradresse. Beispiel: http://192.168.1.10:8765"
             return
         }
+        downloadTelemetry = DownloadTelemetry()
+        downloadProgress = 0
         isFetchingLanPacks = true
         lastError = nil
         downloadStatus = "Verbindungsaufbau mit \(baseStr)..."
@@ -2621,7 +2662,7 @@ final class EngineManager: ObservableObject {
     }
 
     func downloadLanPack(_ pack: LanPackInfo) {
-        guard !isDownloading else { return }
+        guard !isDownloading, !isFetchingLanPacks else { return }
         guard ModelDiscovery.validComponent(pack.name), let baseStr = normalizedLanBaseURL() else {
             lastError = "Ungültige Serveradresse"
             return
@@ -2639,7 +2680,7 @@ final class EngineManager: ObservableObject {
     }
 
     func downloadPackFromLAN() {
-        guard !isDownloading else { return }
+        guard !isDownloading, !isFetchingLanPacks else { return }
         guard let baseStr = normalizedLanBaseURL(), let manifestURL = URL(string: "\(baseStr)/manifest.json") else {
             lastError = "Ungültige Serveradresse"
             return
@@ -2652,108 +2693,6 @@ final class EngineManager: ObservableObject {
     }
 
     private func downloadPackFromLANManifest(manifestURL: URL, filesBaseURL: String, fallbackName: String) {
-        isDownloading = true
-        downloadProgress = 0
-        downloadStatus = "Lade Dateiliste für \(fallbackName)..."
-        lastError = nil
-        UIApplication.shared.isIdleTimerDisabled = true
-
-        let rootURL = modelsRootURL
-
-        activeDownloadTask = Task.detached {
-            defer {
-                Task { @MainActor in
-                    UIApplication.shared.isIdleTimerDisabled = false
-                    self.activeDownloadTask = nil
-                }
-            }
-            let cfg = URLSessionConfiguration.default
-            cfg.timeoutIntervalForRequest = 30
-            cfg.timeoutIntervalForResource = 120
-            cfg.waitsForConnectivity = true
-            cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-            let metaSession = URLSession(configuration: cfg)
-            defer { metaSession.finishTasksAndInvalidate() }
-
-            do {
-                let (data, resp) = try await Self.modelManifest(manifestURL, session: metaSession)
-                guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-                    throw NSError(domain: "LAN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Dateiliste nicht verfügbar (HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0))"])
-                }
-                struct PackFile: Decodable { let name: String; let size: UInt64 }
-                struct Manifest: Decodable { let model_name: String; let files: [PackFile] }
-                let manifest = try JSONDecoder().decode(Manifest.self, from: data)
-                let wanted = manifest.files.sorted { a, b in
-                    if (a.name == "config.json") != (b.name == "config.json") {
-                        return a.name != "config.json"
-                    }
-                    return a.size < b.size
-                }
-                guard !wanted.isEmpty else {
-                    throw NSError(domain: "LAN", code: 3, userInfo: [NSLocalizedDescriptionKey: "Leere Dateiliste für \(manifest.model_name)"])
-                }
-
-                let totalBytes = try ModelDiscovery.downloadSize(wanted.map { ($0.name, $0.size) })
-                let destDir = try ModelDiscovery.downloadDirectory(root: rootURL, name: manifest.model_name)
-                var doneBytes: UInt64 = 0
-
-                for (idx, item) in wanted.enumerated() {
-                    try Task.checkCancellation()
-                    let target = try ModelDiscovery.downloadTarget(in: destDir, name: item.name)
-                    if let attrs = try? FileManager.default.attributesOfItem(atPath: target.path),
-                       let existing = attrs[.size] as? UInt64, existing == item.size {
-                        doneBytes += item.size
-                        let prog = min(1.0, Double(doneBytes) / Double(totalBytes))
-                        let doneGiB = Double(doneBytes) / giB
-                        let totGiB = Double(totalBytes) / giB
-                        await MainActor.run {
-                            self.downloadProgress = prog
-                            self.downloadStatus = String(format: "Größe geprüft · %@ | %.2f / %.2f GiB (%d/%d)", item.name, doneGiB, totGiB, idx + 1, wanted.count)
-                        }
-                        continue
-                    }
-
-                    let encodedName = item.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? item.name
-                    guard let fileURL = URL(string: "\(filesBaseURL)/\(encodedName)") else {
-                        throw NSError(domain: "LAN", code: 4, userInfo: [NSLocalizedDescriptionKey: "Ungültige Dateiadresse für \(item.name)"])
-                    }
-                    let actual = try await self.downloadFileWithResume(
-                        from: fileURL,
-                        target: target,
-                        expected: item.size,
-                        fileName: item.name,
-                        fileIndex: idx,
-                        fileCount: wanted.count,
-                        completedBaseBytes: doneBytes,
-                        totalBytes: totalBytes
-                    )
-                    doneBytes += actual
-                    let doneGiB = Double(doneBytes) / giB
-                    let totGiB = Double(totalBytes) / giB
-                    await MainActor.run { [doneBytes] in
-                        self.downloadProgress = min(1.0, Double(doneBytes) / Double(totalBytes))
-                        self.downloadStatus = String(format: "Geladen: %.2f / %.2f GiB (%d/%d Dateien)", doneGiB, totGiB, idx + 1, wanted.count)
-                    }
-                }
-
-                await MainActor.run { [doneBytes] in
-                    self.isDownloading = false
-                    self.downloadProgress = 1.0
-                    self.downloadStatus = "Geladen \(manifest.model_name) (\(String(format: "%.2f GiB", Double(doneBytes) / giB)))"
-                    self.refreshLocalModels()
-                }
-            } catch is CancellationError {
-                await MainActor.run {
-                    self.isDownloading = false
-                    self.downloadStatus = "Netzwerkdownload gestoppt. Der bisherige Fortschritt bleibt erhalten."
-                }
-            } catch {
-                await MainActor.run {
-                    self.isDownloading = false
-                    self.lastError = "Netzwerkdownload fehlgeschlagen: \(error.localizedDescription)"
-                    self.downloadStatus = "Pausiert. Zum Fortsetzen erneut auf „Laden“ tippen."
-                }
-            }
-        }
+        startPackDownload(source: "lan", manifest: manifestURL, base: filesBaseURL, name: fallbackName)
     }
 }
