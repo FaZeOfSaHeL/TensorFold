@@ -1,8 +1,8 @@
 {
-  "version": "0.9.3",
-  "build": 24,
-  "filename": "TensorFold-0.9.3-Build24-ESign.ipa",
-  "sha256": "658de17981be42e7aeb47aa67455bcd1c5d21236e1e05e0348356743f1bedd83",
-  "source": "394d395b9d576b60d0d480e65b1f062b84e520a6",
-  "workflow": 52437550752
+  "version": "0.9.4",
+  "build": 25,
+  "filename": "TensorFold-0.9.4-Build25-ESign.ipa",
+  "sha256": "ff168cec4bc4ac1dbfa5bc3bdc8112310237142178dccec26e073d42dae0f0e8",
+  "source": "a3c84cd580853496dc658cb4eefa0c48411f5f95",
+  "workflow": 52440180394
 }
