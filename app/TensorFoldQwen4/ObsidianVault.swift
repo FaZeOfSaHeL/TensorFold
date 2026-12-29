@@ -216,9 +216,13 @@ struct ObsidianVault: Sendable {
     /// the device's absolute path, note content or an embedded link to the URI.
     func openURL(_ path: String) -> URL? {
         guard let parts = try? components(path), (try? folder.checked(parts, directory: false)) != nil else { return nil }
+        // A filesystem URL can expose a decomposed name, e.g. A + combining
+        // diaeresis. Normalize only the URI, after validating the original file.
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        guard let name = folder.root.lastPathComponent.addingPercentEncoding(withAllowedCharacters: allowed),
-              !name.isEmpty, let file = path.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        func encode(_ text: String) -> String? {
+            text.precomposedStringWithCanonicalMapping.addingPercentEncoding(withAllowedCharacters: allowed)
+        }
+        guard let name = encode(folder.root.lastPathComponent), !name.isEmpty, let file = encode(path) else { return nil }
         return URL(string: "obsidian://open?vault=\(name)&file=\(file)")
     }
 }

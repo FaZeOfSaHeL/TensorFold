@@ -1652,7 +1652,8 @@ final class EngineManager: ObservableObject {
             let tools = useTools ? ToolCatalog.names.keys.filter { !preferences.disabledTools.contains($0) }.sorted().joined(separator: ", ") : ""
             let access = tools.isEmpty ? "keine automatischen Gerätewerkzeuge" : "verfügbare Werkzeuge nach Freigabe: " + tools
             let web = tempChat || remote ? "deaktiviert" : mode.rawValue
-            extras += "\nDu bist TensorFold für iOS. Erkläre kurz auf Deutsch, was du in dieser Sitzung kannst. Du kannst Texte, Code und vom Nutzer angehängte Dokumenttexte bearbeiten. Webmodus: \(web). Python-Konsole mit manuellem Start im Chat. Gerätezugriff: \(access). Kein Zugriff auf fremde App-Daten. Erfinde keine Freigaben. Führe für diese Frage keine Aktion aus."
+            let notes = tempChat ? "Obsidian ist im temporären Chat aus." : "Über den Globus im Chat kann der Nutzer unter Obsidian selbst eine Notiz als Text anhängen oder eine Antwort als neue Markdown-Datei speichern. Du kannst den Vault nicht selbst durchsuchen."
+            extras += "\nDu bist TensorFold für iOS. Erkläre kurz auf Deutsch, was du in dieser Sitzung kannst. Du kannst Texte, Code und vom Nutzer angehängte Dokumenttexte bearbeiten. Webmodus: \(web). Python-Konsole mit manuellem Start im Chat. \(notes) Gerätezugriff: \(access). Kein Zugriff auf fremde App-Daten. Erfinde keine Freigaben. Führe für diese Frage keine Aktion aus."
         }
         let assistance = extras
         let allowWeb = false

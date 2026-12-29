@@ -31,7 +31,10 @@ func runObsidianTests() throws {
     let contents = try vault.read(note)
     precondition(contents == sample)
     let link = vault.openURL(note)
-    precondition(link?.absoluteString == "obsidian://open?vault=Mein%20Vault%20%2B%20%C3%84&file=Projekt%20A%2F%C3%84%20%2B%20A%26B.md")
+    let expected = "obsidian://open?vault=Mein%20Vault%20%2B%20%C3%84&file=Projekt%20A%2F%C3%84%20%2B%20A%26B.md"
+    precondition(link?.absoluteString == expected, "Unexpected test URI: \(link?.absoluteString ?? "nil")")
+    precondition(vault.openURL(note.decomposedStringWithCanonicalMapping)?.absoluteString == expected)
+    precondition(vault.openURL(all[0])?.absoluteString == expected)
     for bad in ["../Außen/Extern.md", "/Extern.md", ".obsidian/Intern.md", "Link.md",
                 "Projekt A/Sprung/Extern.md", "Text.txt", "Projekt A//Ä + A&B.md", "unsichtbar.md"] {
         precondition((try? vault.read(bad)) == nil)
