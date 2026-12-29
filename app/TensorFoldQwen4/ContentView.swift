@@ -884,9 +884,9 @@ struct ChatView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 status
-                transcript
-                composer
+                transcript.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .modifier(ChatKeyboardLayout(focused: isDraftFocused, isDualPane: isDualPane, composer: composer))
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("TensorFold").navigationBarTitleDisplayMode(.inline)
             .toolbar { controls }
@@ -973,12 +973,6 @@ struct ChatView: View {
             }.disabled(engine.isGenerating || processingPhoto)
             moreMenu
         }
-        ToolbarItemGroup(placement: .keyboard) {
-            Spacer()
-            Button { isDraftFocused = false; dismissKeyboard() } label: {
-                Label("Tastatur ausblenden", systemImage: "keyboard.chevron.compact.down")
-            }
-        }
     }
 
     private var moreMenu: some View {
@@ -1044,7 +1038,7 @@ struct ChatView: View {
                         .font(.subheadline.weight(.semibold))
                 }.buttonStyle(.bordered).buttonBorderShape(.capsule).padding(.vertical, 8)
             }
-            if showStats && !engine.liveHud.isEmpty {
+            if showStats && !isDraftFocused && !engine.liveHud.isEmpty {
                 VStack(spacing: 3) {
                     Text(engine.liveHud).font(.system(.caption2, design: .monospaced))
                     if engine.currentContextCapacity > 0 {
@@ -1061,8 +1055,12 @@ struct ChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if engine.messages.isEmpty {
-                        FoldStart { draft in
-                            engine.composerDraft += (engine.composerDraft.isEmpty ? "" : "\n") + draft
+                        FoldStart(editing: isDraftFocused) { prompt in
+                            guard !voice.isListening, !voice.isStarting,
+                                  let text = ChatStarter.insert(prompt, into: engine.composerDraft,
+                                                                hasMessages: !engine.messages.isEmpty)
+                            else { return }
+                            engine.composerDraft = text
                             isDraftFocused = true
                         }.disabled(voice.isListening || voice.isStarting)
                     }
@@ -1143,6 +1141,11 @@ struct ChatView: View {
         return engine.canChat && (hasText || hasMedia)
     }
 
+    private func endEditing() {
+        isDraftFocused = false
+        dismissKeyboard()
+    }
+
     private var composer: some View {
         VStack(spacing: 6) {
             activity
@@ -1158,62 +1161,79 @@ struct ChatView: View {
                     }
                 }
             }
-            if let img = engine.composerImage { photoPreview(img) }
-            if let doc = engine.composerDocument { DocumentPreview(document: doc) }
-            VStack(alignment: .leading, spacing: 5) {
-                TextField(engine.isGenerating ? "Weitere Aufgabe …" : "Nachricht schreiben …",
-                          text: $engine.composerDraft, axis: .vertical)
-                    .focused($isDraftFocused)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...5)
-                    .padding(.horizontal, 10).padding(.top, 6)
-                    .disabled(voice.isListening || voice.isStarting)
-                    .onKeyPress(keys: [.return]) { key in
-                        if key.modifiers.contains(.command) && canSubmit {
-                            submit()
-                            return .handled
-                        }
-                        return .ignored
-                    }
-                HStack(spacing: 4) {
-                    attachmentMenu
-                    if !engine.isTemporary && !engine.isRemoteMode { SearchControls() }
-                    if engine.isRemoteMode { Label("PC", systemImage: "desktopcomputer").font(.caption.weight(.medium)) }
-                    if !engine.usingGGUF && !engine.isRemoteMode && !engine.isGenerating {
-                        Button { engine.enableThinking.toggle() } label: {
-                            Image(systemName: "brain.head.profile").frame(width: 38, height: 40)
-                                .foregroundStyle(engine.enableThinking ? Color.foldAccent : Color.secondary)
-                                .background(Color.foldAccent.opacity(engine.enableThinking ? 0.12 : 0), in: Circle())
-                        }
-                        .accessibilityLabel("Denkmodus").accessibilityValue(engine.enableThinking ? "An" : "Aus")
-                    }
-                    Spacer(minLength: 0)
-                    if engine.isGenerating {
-                        Button {
-                            engine.cancelGeneration()
-                            voice.stopSpeaking()
-                        } label: {
-                            Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(.red)
-                                .frame(width: 38, height: 40)
-                        }.accessibilityLabel("Aktuelle Antwort stoppen")
-                    } else {
-                        mic
-                    }
-                    Button { submit() } label: {
-                        Image(systemName: engine.isGenerating ? "text.badge.plus" : "arrow.up")
-                            .font(.body.bold()).foregroundStyle(Color(uiColor: .systemBackground))
-                            .frame(width: 40, height: 40)
-                            .background(canSubmit ? Color.foldAccent : Color.secondary.opacity(0.35), in: Circle())
-                    }
-                    .disabled(!canSubmit)
-                    .accessibilityLabel(engine.isGenerating ? "Zur Warteschlange hinzufügen" : "Nachricht senden")
-                }.font(.title3).buttonStyle(.plain)
+            if isDraftFocused && hasMedia {
+                Button(action: endEditing) {
+                    Label(engine.composerDocument?.filename ?? "Foto angehängt", systemImage: "paperclip")
+                        .lineLimit(1).truncationMode(.middle).font(.caption.bold())
+                }
+                .accessibilityHint("Tastatur schließen und Anhang anzeigen")
+            } else {
+                if let img = engine.composerImage { photoPreview(img) }
+                if let doc = engine.composerDocument { DocumentPreview(document: doc) }
             }
-            .padding(10)
-            .modifier(FoldGlass())
-            .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.secondary.opacity(0.14)))
-            .padding(.horizontal, 12).padding(.bottom, 6)
+            ChatInputPanel(
+                placeholder: engine.isGenerating ? "Weitere Aufgabe …" : "Nachricht schreiben …",
+                text: $engine.composerDraft,
+                focus: $isDraftFocused,
+                disabled: voice.isListening || voice.isStarting,
+                onCommandReturn: {
+                    guard canSubmit else { return false }
+                    submit()
+                    return true
+                },
+                controls: composerControls
+            )
         }.frame(maxWidth: 820)
+    }
+
+    private var composerControls: some View {
+        HStack(spacing: 4) {
+            attachmentMenu
+            if !engine.isTemporary && !engine.isRemoteMode {
+                if isDraftFocused {
+                    SearchControls().labelStyle(.iconOnly)
+                } else {
+                    SearchControls()
+                }
+            }
+            if engine.isRemoteMode { Label("PC", systemImage: "desktopcomputer").font(.caption.weight(.medium)) }
+            if !engine.usingGGUF && !engine.isRemoteMode && !engine.isGenerating {
+                Button { engine.enableThinking.toggle() } label: {
+                    Image(systemName: "brain.head.profile").frame(width: 38, height: 40)
+                        .foregroundStyle(engine.enableThinking ? Color.foldAccent : Color.secondary)
+                        .background(Color.foldAccent.opacity(engine.enableThinking ? 0.12 : 0), in: Circle())
+                }
+                .accessibilityLabel("Denkmodus").accessibilityValue(engine.enableThinking ? "An" : "Aus")
+            }
+            Spacer(minLength: 0)
+            if isDraftFocused {
+                Button(action: endEditing) {
+                    Image(systemName: "keyboard.chevron.compact.down").frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("Tastatur ausblenden")
+                .accessibilityIdentifier("chat.dismissKeyboard")
+            }
+            if engine.isGenerating {
+                Button {
+                    engine.cancelGeneration()
+                    voice.stopSpeaking()
+                } label: {
+                    Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(.red)
+                        .frame(width: 38, height: 40)
+                }.accessibilityLabel("Aktuelle Antwort stoppen")
+            } else {
+                mic
+            }
+            Button { submit() } label: {
+                Image(systemName: engine.isGenerating ? "text.badge.plus" : "arrow.up")
+                    .font(.body.bold()).foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(width: 40, height: 40)
+                    .background(canSubmit ? Color.foldAccent : Color.secondary.opacity(0.35), in: Circle())
+            }
+            .disabled(!canSubmit)
+            .accessibilityLabel(engine.isGenerating ? "Zur Warteschlange hinzufügen" : "Nachricht senden")
+            .accessibilityIdentifier("chat.send")
+        }
     }
 
     @ViewBuilder private var activity: some View {
@@ -1641,20 +1661,6 @@ extension Color {
         : UIColor(red: 0.0, green: 0.40, blue: 0.36, alpha: 1)
     })
 }
-private struct FoldGlass: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) var opaque
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        if opaque {
-            content.background(Color(uiColor: .secondarySystemBackground), in: shape)
-        } else if #available(iOS 26, *) {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(.regularMaterial, in: shape)
-        }
-    }
-}
-
 private struct FoldBanner: View {
     let title: String
     let detail: String
@@ -1676,27 +1682,41 @@ private struct FoldBanner: View {
 private struct FoldStart: View {
     @EnvironmentObject var engine: EngineManager
     @Environment(\.dynamicTypeSize) private var fontSize
+    let editing: Bool
     let insert: (String) -> Void
 
     var body: some View {
         VStack(spacing: 18) {
-            Image("FoldMark").resizable().scaledToFit().frame(width: 76, height: 76)
-                .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
-                .shadow(color: Color.foldAccent.opacity(0.16), radius: 15, y: 7).accessibilityHidden(true)
-            VStack(spacing: 6) {
-                Text("Was hast du vor?")
-                    .font(.system(.title, design: .rounded, weight: .bold)).multilineTextAlignment(.center)
+            if editing {
+                Image("FoldMark").resizable().scaledToFit().frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
                 if engine.canChat {
                     Label(engine.isRemoteMode ? "Antworten von deinem PC" : "Antworten auf diesem Gerät",
                           systemImage: engine.isRemoteMode ? "desktopcomputer" : "iphone")
-                        .foregroundStyle(.secondary).font(.subheadline)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            } else {
+                Image("FoldMark").resizable().scaledToFit().frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                    .shadow(color: Color.foldAccent.opacity(0.16), radius: 15, y: 7).accessibilityHidden(true)
+                VStack(spacing: 6) {
+                    Text("Was hast du vor?")
+                        .font(.system(.title, design: .rounded, weight: .bold)).multilineTextAlignment(.center)
+                    if engine.canChat {
+                        Label(engine.isRemoteMode ? "Antworten von deinem PC" : "Antworten auf diesem Gerät",
+                              systemImage: engine.isRemoteMode ? "desktopcomputer" : "iphone")
+                            .foregroundStyle(.secondary).font(.subheadline)
+                    }
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: fontSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                suggestion("text.alignleft", "Zusammenfassen", "Fasse diesen Text kurz zusammen und nenne offene Fragen.\n")
-                suggestion("chevron.left.forwardslash.chevron.right", "Code prüfen", "Prüfe meinen Code und erkläre, was ich ändern sollte.\n")
-                suggestion("lightbulb", "Etwas verstehen", "Erkläre mir mit einem einfachen Beispiel, wie das funktioniert.\n")
-                suggestion("checklist", "Plan erstellen", "Erstelle einen konkreten Plan für dieses Vorhaben.\n")
+            if engine.composerDraft.isEmpty && !editing {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: fontSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                    suggestion("text.alignleft", "Zusammenfassen", "Fasse diesen Text kurz zusammen und nenne offene Fragen.\n")
+                    suggestion("chevron.left.forwardslash.chevron.right", "Code prüfen", "Prüfe meinen Code und erkläre, was ich ändern sollte.\n")
+                    suggestion("lightbulb", "Etwas verstehen", "Erkläre mir mit einem einfachen Beispiel, wie das funktioniert.\n")
+                    suggestion("checklist", "Plan erstellen", "Erstelle einen konkreten Plan für dieses Vorhaben.\n")
+                }
             }
         }
         .padding(.top, 14).frame(maxWidth: 520).frame(maxWidth: .infinity)
@@ -1732,6 +1752,7 @@ private struct SearchControls: View {
                         else { pending = mode; consent = true }
                     } label: {
                         Label(mode.rawValue, systemImage: engine.searchMode == mode ? "checkmark" : "circle")
+                            .labelStyle(.titleAndIcon)
                     }
                 }
             } label: {

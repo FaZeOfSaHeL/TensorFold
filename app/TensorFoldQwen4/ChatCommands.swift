@@ -40,3 +40,11 @@ struct ChatCommand {
         return trimmed
     }
 }
+
+/// A stale button action must never append a second copy or overwrite a restored draft.
+enum ChatStarter {
+    static func insert(_ template: String, into draft: String, hasMessages: Bool) -> String? {
+        guard !hasMessages, draft.isEmpty, !template.isEmpty else { return nil }
+        return template
+    }
+}

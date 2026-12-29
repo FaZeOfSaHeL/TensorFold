@@ -14,5 +14,16 @@ func runCommandTests() {
     precondition(ChatCommand.suggestion(for: "Ich bevorzuge kurze Antworten.") != nil)
     precondition(ChatCommand.suggestion(for: "Ich bevorzuge mein Passwort.") == nil)
     precondition(ChatCommand.suggestion(for: "Ich arbeite als Tester?") == nil)
+    let plan = "Erstelle einen konkreten Plan für dieses Vorhaben.\n"
+    let first = ChatStarter.insert(plan, into: "", hasMessages: false)
+    precondition(first == plan)
+    for existing in [plan, plan + "\n" + plan, "Vorhaben.", "  \n", "Text\r\n", "let x = 1"] {
+        precondition(ChatStarter.insert(plan, into: existing, hasMessages: false) == nil)
+        precondition(ChatStarter.insert("Code prüfen", into: existing, hasMessages: false) == nil)
+    }
+    precondition(ChatStarter.insert(plan, into: "", hasMessages: true) == nil)
+    precondition(ChatStarter.insert("", into: "", hasMessages: false) == nil)
+    precondition(ChatStarter.insert(plan, into: "", hasMessages: false) == plan)
+    print("STARTER_TESTS_OK")
     print("COMMAND_TESTS_OK")
 }
