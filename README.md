@@ -1,5 +1,11 @@
 # TensorFold 1.0.2 · Build 28
 
+[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/1793665edb305a03c495d1b610b73386d4460a6c/TensorFold-1.0.2-Build28-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52458489331)
+
+SHA-256 `7a5bd77c761c64ff5086fd655b531a99bda09eab968a603883d91322e5aa8516`
+
+Die IPA ist unsigniert. Wenn du bereits TensorFold installiert hast, sichere vor dem Update die wichtigen Chats und behalte in ESign die bisherige App-ID und Signieridentität bei. Vermeide eine Deinstallation, damit die lokalen Daten erhalten bleiben können. Für Widgets und Kurzbefehle müssen Signatur und Berechtigungen passen.
+
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
 
 ## Was ich kann
@@ -20,7 +26,7 @@ Mit `/funktionen` siehst du die verfügbaren Bereiche und den aktuellen Status. 
 | Vorhaben | So geht es |
 | --- | --- |
 | Etwas festhalten | `/notiz Text` öffnet einen Entwurf. Wähle eine Vorlage oder übernimm Diktat, Foto, Dokument, Scan oder Skizze. Lege unter **Arbeitsbereich und Schnellzugriffe** deine Startansicht, vier Vorlagen und fünf Markdown-Tasten fest. |
-| Webseite sichern | `/notiz https://example.org` trägt die Adresse im Web Clipper ein. Die Seite wird erst nach Bestätigung angefordert. Markiere einen Auszug und ergänze deine Einordnung. Prüfe Inhalte aus externen Quellen vor dem Speichern. |
+| Webseite sichern | `/notiz https://example.org` trägt die Adresse im Web Clipper ein. Die Seite wird erst nach Bestätigung angefordert. Markiere einen Auszug und ergänze deine Einordnung. Bei Seiten, die ihren Inhalt erst per JavaScript laden, übernimm markierten Text aus Safari. Prüfe Inhalte aus externen Quellen vor dem Speichern. |
 | Überblick gewinnen | `/projekte` öffnet die Projektspalten. **Aufgaben** sammelt Checkboxen und Fälligkeiten. Bei Wiederholungen kann eine neue Aufgabe folgen. **Planung** oder `/tag` zeigt Termine und Tagesnotizen. `/woche` sammelt Änderungen, offene Fragen und die nächsten Schritte. |
 | Wissen verknüpfen | Öffne eine Notiz für Rückverweise, semantisch verwandte Notizen, Folien und lokalen Graphen. Exportiere eine Auswahl als Canvas oder lege das mitgelieferte Bases-Dashboard im Vault an. |
 | Aussagen prüfen | **Zu prüfen** zeigt mögliche Abweichungen zwischen Angaben zu demselben Thema. Vergleiche beide Belege, lege eine verlinkte Entscheidungsnotiz an oder bestätige einen neuen Belegstatus. Ein Unterschied kann auch eine Entwicklung im Zeitverlauf sein. Die Erkennung nutzt übereinstimmende Feldnamen und einfache Textmuster. |
