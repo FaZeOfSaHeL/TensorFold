@@ -1,6 +1,19 @@
 import Foundation
 
 func runCommandTests() {
+    precondition(ChatCommand.parse("/funktionen")?.name == "/funktionen")
+    precondition(TensorFoldFeatures.isHelp("Was kannst du alles?"))
+    precondition(TensorFoldFeatures.isHelp("Was sind deine neuen Funktionen?"))
+    precondition(TensorFoldFeatures.isHelp("Kannst du auf meine Notizen zugreifen?"))
+    precondition(TensorFoldFeatures.isHelp("Und wie geht das?", previous: "Was kannst du mit Obsidian?"))
+    precondition(!TensorFoldFeatures.isHelp("Was weißt du über mich?"))
+    let info = TensorFoldFeatures.context(query: "Was kannst du alles?", previous: "", state: "Offline", temporary: false, help: true, limit: 4600)
+    precondition(info.contains("/notiz") && info.contains("/python") && info.contains("/deep") && info.contains("/projekte"))
+    let bill = TensorFoldFeatures.context(query: "Prüfe meine Rechnung", previous: "", state: "Gerätezugriff aus", temporary: false, help: false, limit: 1320)
+    precondition(bill.contains("Texterkennung") && bill.contains("Gerätezugriff aus"))
+    let temp = TensorFoldFeatures.context(query: "Was kannst du?", previous: "", state: "", temporary: true, help: true, limit: 1000)
+    precondition(!temp.contains("/deep") && temp.contains("Temporär"))
+    print("CAPABILITY_CONTEXT_OK")
     precondition(ChatCommand.parse("") == nil)
     precondition(ChatCommand.parse("/merkel") == nil)
     precondition(ChatCommand.parse("Bitte /web") == nil)

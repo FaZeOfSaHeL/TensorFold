@@ -42,7 +42,18 @@ struct CommandCenterView: View {
 
     var body: some View {
         List {
-            if let command, command.name != "/hilfe" {
+            if command?.name == "/funktionen" || command?.name == "/hilfe" || command == nil {
+                Section("Was ich kann") {
+                    Text(engine.featureStatus).font(.subheadline)
+                    ForEach(TensorFoldFeatures.topics, id: \.title) { topic in
+                        DisclosureGroup(topic.title) {
+                            Text(topic.instructions).font(.subheadline).textSelection(.enabled)
+                        }
+                    }
+                    Text("Du startest Python und bestätigst Änderungen. Eine Funktion in der App erteilt dem Chat keinen Gerätezugriff.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let command, command.name != "/hilfe", command.name != "/funktionen" {
                 Section(command.name) {
                     if threadID != engine.activeThreadId || original != engine.composerDraft {
                         Text("Der Entwurf hat sich geändert. Öffne den Befehl erneut.")

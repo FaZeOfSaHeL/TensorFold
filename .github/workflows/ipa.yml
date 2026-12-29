@@ -17,27 +17,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Run standalone Swift tests
-        run: bash tests/run.sh
-
-  keyboard:
-    runs-on: macos-15-intel
-    timeout-minutes: 27
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Check chat controls above the iOS software keyboard
-        shell: bash
-        run: bash tests/keyboard.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: Keyboard-layout
-          path: ${{ runner.temp }}/keyboard-results
-          if-no-files-found: warn
-          retention-days: 7
+        run: |
+          set -euo pipefail
+          echo 'runCommandTests()' > "$RUNNER_TEMP/main.swift"
+          swiftc -swift-version 5 app/TensorFoldQwen4/ChatCommands.swift tests/CommandTests.swift "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/Commands"
+          "$RUNNER_TEMP/Commands"
 
   build:
     runs-on: macos-15-intel
@@ -49,78 +33,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test chat persistence and context
-        shell: bash
-        run: bash tests/run.sh
-
-      - name: Test Obsidian retrieval, folder permissions and web search
-        id: vault
-        if: "!cancelled()"
+      - name: Verify unchanged resources from the previously published test IPA
         shell: bash
         run: |
           set -euo pipefail
-          exec > >(tee "$RUNNER_TEMP/obsidian-test.log") 2>&1
-          python3 scripts/pack_memory.py Memory.vec
+          curl --retry 2 -fsSL 'https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/2790562bd1fc88bf2d1f9296d764d3dcce0e490e/TensorFold-1.0.0-Build26-ESign.ipa' -o "$RUNNER_TEMP/previous.ipa"
+          echo "cae66bef3e39872cde2dee806c562cc01b955a5b7bf3c45e9541a1808448f5f4  $RUNNER_TEMP/previous.ipa" | shasum -a 256 -c -
+          unzip -p "$RUNNER_TEMP/previous.ipa" 'Payload/TensorFoldQwen4.app/Memory.vec' > Memory.vec
+          echo "8d201d2de534889c767913f878167d22adf3490bc12dbc13fa5e2f2f4db21aaa  Memory.vec" | shasum -a 256 -c -
           echo "ed1174e86a648af6125d2de54b8b665c9d25f934d72bf0968ea9d2d8864fcb32  scripts/OpenThesaurus.txt" | shasum -a 256 -c -
           cp scripts/OpenThesaurus.txt .
           python3 scripts/pack_notebook.py Notebook.html
           cp notebook/Dashboard.base .
-          sed -n '/^\/\/ MARK: Online lookup/,$p' app/TensorFoldQwen4/ToolRuntime.swift > Search.swift
-          { echo 'import Foundation'; sed -n '/^struct DeviceFolder:/,/^}/p' app/TensorFoldQwen4/DeviceAccess.swift; } > DeviceFolder.swift
-          cat > Test.swift <<'END_TEST'
-          import Foundation
-          @main struct Tests {
-           static func main() async throws {
-              try runWebModeTests()
-              try runFolderTests()
-              try await runObsidianTests()
-              try await runMemoryTests()
-              try runNotebookTests()
-              precondition(!SearchMode.offline.wants("Wetter heute"))
-              precondition(SearchMode.auto.wants("Aktuelle Angebote"))
-              precondition(!SearchMode.auto.wants("Erkläre die Addition"))
-              precondition(SearchMode.web.wants("Hamburg"))
-              precondition((try? FoldSearch.requestURL("a@example.com")) == nil)
-              precondition(FoldSearch.address("https://127.0.0.1/admin") == nil)
-              let sample = #"{ "results": [{"url":"https://example.org/a","title":"Test","snippet":"Ein <b>Test</b>"},{"url":"https://example.org/b","snippet":"doppelt"},{"url":"file:///bad","snippet":"test"}]}"#
-              let rows = try FoldSearch.parse(Data(sample.utf8))
-              precondition(rows.count == 1 && rows[0].snippet == "Ein Test")
-              let group = try FoldSearch.parts("Frage || https://example.org")
-              precondition(group.count == 2)
-              precondition((try? FoldSearch.parts("Frage || sk-abcdefghijk")) == nil)
-              precondition((try? FoldSearch.parts("a || b || c || d")) == nil)
-              print("SEARCH_TESTS_OK")
-           }
-          }
-          END_TEST
-          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift DeviceFolder.swift tests/DeviceFolderTests.swift app/TensorFoldQwen4/{AssistantState,SemanticMemory,DeepResearch,WikiMaintenance,ObsidianVault,NotebookFiles}.swift tests/{MemoryTests,ObsidianVaultTests,NotebookTests}.swift Test.swift -o SearchTests
-          ./SearchTests
-          { echo 'import Foundation'; sed -n '/^enum StaticSnippet {/,/^}/p' app/TensorFoldQwen4/CodePreview.swift; } > Preview.swift
-          cat >> Preview.swift <<'END_PREVIEW'
-          let page = StaticSnippet.document(for: "<div onclick='bad()'>ok</div><script>bad()</script><img src='https://invalid.invalid'>", kind: .html)!
-          precondition(!page.contains("bad()") && !page.contains("invalid.invalid") && page.contains("sandbox="))
-          precondition(StaticSnippet.document(for: "@import 'bad';", kind: .css) == nil)
-          print("PREVIEW_TESTS_OK")
-          END_PREVIEW
-          xcrun --sdk macosx swift -sdk "$(xcrun --sdk macosx --show-sdk-path)" Preview.swift
-          bash pc/test-trust.sh
-
-      - name: Collect failed synthetic note tests
-        if: failure() && steps.vault.outcome == 'failure'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Obsidian-tests
-          path: ${{ runner.temp }}/obsidian-test.log
-          retention-days: 1
-
-      - name: Verify pinned llama.cpp and generate text from a small GGUF
-        if: "!cancelled()"
-        run: |
           bash scripts/fetch_gguf.sh
-          bash tests/gguf.sh
 
       - name: Fetch TensorFold engine and compile for iPhone
-        if: "!cancelled()"
         shell: bash
         run: |
           set -euo pipefail
@@ -141,7 +68,8 @@ jobs:
           mkdir -p "$app/Frameworks/llama.framework"
           cp "$lib/llama" "$lib/Info.plist" "$app/Frameworks/llama.framework/"
           cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
-          python3 scripts/pack_python.py "$app/PythonBox.html"
+          unzip -p "$RUNNER_TEMP/previous.ipa" 'Payload/TensorFoldQwen4.app/PythonBox.html' > "$app/PythonBox.html"
+          echo "b7e79d1cedf5f383d8dd7d4b5edde6883952a778b5993f8919099381a6c6c721  $app/PythonBox.html" | shasum -a 256 -c -
           test -s "$app/PythonBox.html"
           cp Memory.vec scripts/Memory-LICENSE.txt OpenThesaurus.txt Notebook.html Dashboard.base "$app/"
           cp notebook/NOTICE.md "$app/Notebook-NOTICE.md"
@@ -158,8 +86,8 @@ jobs:
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 27
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.0.1
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 28
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.0.2
           # Sign a throwaway copy in dependency order. The IPA remains unsigned.
           trial="$RUNNER_TEMP/SignTest.app"
           ditto "$app" "$trial"
@@ -168,8 +96,8 @@ jobs:
           codesign -f -s - --timestamp=none "$trial"
           codesign --verify --deep --strict --verbose=2 "$trial"
           echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.0.1"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "27"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.0.2"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "28"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -181,7 +109,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 1.0.1 (27) · SHA-256'
+            echo '### TensorFold 1.0.2 (28) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

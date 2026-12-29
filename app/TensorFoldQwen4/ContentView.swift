@@ -1476,7 +1476,7 @@ struct ChatView: View {
                 sheet = command.name == "/aufgaben" ? .queue : .knowledge
             }
             if command.argument.isEmpty { engine.composerDraft = "" }
-        case "/hilfe":
+        case "/hilfe", "/funktionen":
             if command.argument.isEmpty { engine.composerDraft = "" }
             showCommands()
         default:

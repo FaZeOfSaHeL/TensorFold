@@ -1,6 +1,10 @@
-# TensorFold 1.0.1 · Build 27
+# TensorFold 1.0.2 · Build 28
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## Was ich kann
+
+Mit `/funktionen` siehst du die verfügbaren Bereiche und den aktuellen Status. TensorFold gibt dem jeweiligen Modell in jedem normalen Chat eine knappe Funktionsübersicht. Je nach Aufgabe erhält es konkrete Bedienwege sowie Informationen zum gewählten Modell, zu Webmodus, PC-Verbindung, Obsidian und Freigaben. Der Hinweis ändert keine Berechtigungen. Eine reine Funktionsfrage löst lokal keine automatische Web- oder Notizsuche aus. Der temporäre Chat erhält eine eingeschränkte Übersicht. Das Modell kann sich irren. Prüfe vor dem Starten eines Werkzeugs die Angaben in der App.
 
 ## Gedächtnis, Deep Research und Wiki-Pflege
 
