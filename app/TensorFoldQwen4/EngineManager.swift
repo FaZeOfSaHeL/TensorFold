@@ -1688,7 +1688,7 @@ final class EngineManager: ObservableObject {
         let allowAutoCompact = autoCompactEnabled
 
         // Convert UIImage to tight RGB bytes off the main thread inside our async Task.
-        responseTask = Task {
+        @MainActor func performResponse() async {
             var completed = false
             self.logBreadcrumb("send_begin img=\(image != nil) doc=\(document != nil) cont=\(isContinuation)")
             defer {
@@ -1752,7 +1752,10 @@ final class EngineManager: ObservableObject {
                 guard self.isUnlocked, self.deviceAccess.mode != .off, self.obsidian.revision == knowledgeRevision else { return }
                 self.statusBanner = "Durchsuche Obsidian …"
                 let capacity = Int(self.currentContextCapacity == 0 ? self.contextLength : self.currentContextCapacity)
-                let room = capacity * 2 - originalPrompt.count - profileText.count - assistance.count - 1600 - (image == nil ? 0 : Int(imgMaxTok * 2))
+                let fixedOverhead: Int = 1600 + assistance.count
+                let mediaOverhead: Int = image == nil ? 0 : Int(imgMaxTok) * 2
+                let inputSize: Int = originalPrompt.count + profileText.count
+                let room: Int = capacity * 2 - inputSize - fixedOverhead - mediaOverhead
                 let budget = min(searching ? 2200 : 5200, min(capacity * 2 / 3, max(0, room / (searching ? 3 : 1))))
                 if budget >= 256 {
                     do {
@@ -2158,6 +2161,9 @@ final class EngineManager: ObservableObject {
                     stopSuffix
                 )
             }
+        }
+        responseTask = Task<Void, Never> { @MainActor in
+            await performResponse()
         }
     }
 
