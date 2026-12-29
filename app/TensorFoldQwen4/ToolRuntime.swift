@@ -367,53 +367,154 @@ enum ToolRuntime {
 
 // MARK: Online lookup
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
 
 enum SearchMode: String, CaseIterable {
-    case offline = "Offline", auto = "Auto", web = "Web"
+    case offline = "Offline", auto = "Auto", web = "Web", full = "Vollzugriff"
+
     func wants(_ text: String) -> Bool {
-        guard self != .offline, !text.isEmpty else { return false }
-        if self == .web { return true }
-        return text.range(of: #"(?i)\b(aktuell\w*|heute|derzeit|momentan|jetzt|neueste\w*|neuste\w*|gestern|morgen|nachrichten|wetter\w*|öffnungszeiten|geöffnet|preis\w*|such[e]?|recherchier[e]?|internet|online|quellen|googl[e]?|news|latest|search|current\w*|today|weather|https?)\b"#, options: .regularExpression) != nil
+        guard self != .offline else { return false }
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return false }
+        let value = input.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "de_DE"))
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        func matches(_ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
+
+        if matches(#"^/web\s+\S"#) { return true }
+        if value.hasPrefix("/") || value.contains("```") ||
+            matches(#"\b(?:ohne (?:web\w*|internet\w*|online\w*|suche)|nicht (?:online|im (?:web|internet)|suchen|recherchieren)|kein(?:e|en)? (?:websuche|internetzugriff)|bleib offline|offline bleiben|no web|(?:do not|don['’]t) (?:browse|search|open))\b"#) {
+            return false
+        }
+        if matches(#"^(?:(?:bitte|mal|kannst du|konntest du|wurdest du)\s+)*(?:recherchier(?:e|en)?|google|websuche|such(?:e)?(?: mal)? (?:im (?:web|netz|internet)|online|nach)|(?:schau|pruf|guck|sieh|check)(?:e)?(?: mal)? (?:online|im (?:web|netz|internet))|search (?:online|the (?:web|internet)|for)|look up|browse the web)\b"#) ||
+            matches(#"^(?:bitte )?such(?:e)?\s+\S"#) ||
+            matches(#"\b(?:such(?:e)?|schau(?:e)?|pruf(?:e)?|finde|recherchier(?:e)?)\b.{0,50}\b(?:online|im web|im internet|auf google)\b"#) {
+            return true
+        }
+        if matches(#"\b(?:mein name ist|meine (?:dateien|nachrichten|notizen|passworter|termine|erinnerungen)|was haben wir)\b"#) ||
+            Self.isCapabilityQuestion(input) ||
+            matches(#"^(?:hallo|hey|hi|moin|servus|danke|vielen dank|guten (?:morgen|tag|abend)|hello|thanks|ok|ja|nein|weiter|mach weiter|kannst du das)[.!? ]*$"#) { return false }
+        if self == .web || self == .full { return true }
+        return matches(#"\b(aktuell\w*|heute|derzeit|momentan|jetzt|neueste\w*|neuste\w*|gestern|morgen|nachrichten|wetter\w*|offnungszeiten|geoffnet|preis\w*|such[e]?|recherchier[e]?|internet|online|quellen|googl[e]?|news|latest|search|current\w*|today|weather|https?)\b"#)
+    }
+    static func isCapabilityQuestion(_ text: String) -> Bool {
+        let value = text.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "de_DE"))
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        func matches(_ pattern: String) -> Bool { value.range(of: pattern, options: .regularExpression) != nil }
+        // A selected web mode does not turn a question about this assistant into a public query.
+        return matches(#"\b(?:wer (?:bist|warst) du|wie (?:hei(?:ß|ss)t|funktionierst|arbeitest|denkst|geht(?:'s|s)?(?: es)? dir)|was (?:bist du|machst du|kannst du|wei(?:ß|ss)t du uber mich|ist dein name|sind deine (?:funktionen|fahigkeiten|moglichkeiten))|(?:welche|was fur)\s+(?:\w+\s+){0,3}(?:funktionen|fahigkeiten|tools|werkzeuge|moglichkeiten|zugriffe|modell)\s+(?:hast|bietest|bist|nutzt|verwendest|kannst) du|was hast du fur (?:funktionen|fahigkeiten|tools|werkzeuge|moglichkeiten|zugriffe|ein modell)|hast du (?:\w+ ){0,3}(?:zugriff|internet|webzugang)|kannst du (?:\w+ ){0,4}(?:ins internet|im internet|im web|online|auf meine|mir helfen|dich erinnern)|erinnerst du dich|stell dich vor|erzahl mir (?:etwas )?uber dich|what (?:can you do|are your capabilities|is your name|do you know about me)|who are you|how do you work|do you have (?:internet|web) access|tell me about yourself)\b"#)
     }
 }
-struct SearchHit: Codable {
+
+struct SearchHit: Codable, Sendable {
     let title: String
     let url: URL
     let snippet: String
+    let pageRead: Bool
+    init(title: String, url: URL, snippet: String, pageRead: Bool = false) {
+        self.title = title
+        self.url = url
+        self.snippet = snippet
+        self.pageRead = pageRead
+    }
 }
-enum WebIssue: String, Error {
+
+enum WebIssue: String, Error, LocalizedError {
     case empty = "Keine passenden Treffer. Versuche andere Suchbegriffe."
     case service = "Die Suchmaschine antwortet nicht wie erwartet. Versuche es später erneut."
-    case query = "Bitte gib höchstens 300 Zeichen ohne Links oder Zugangsdaten ein. Eine einzelne HTTPS-Adresse kannst du direkt öffnen."
-    case link = "Dieser Link kann nicht gelesen werden. Nutze eine direkte HTTPS-Adresse zu einer öffentlichen Textseite."
+    case query = "Verwende pro Suchbegriff höchstens 300 Zeichen ohne Links oder Zugangsdaten. Trenne öffentliche HTTPS-Adressen und Suchbegriffe mit ||."
+    case link = "Dieser Link kann nicht gelesen werden. Nutze eine direkte öffentliche HTTPS-Textseite ohne Anmeldedaten."
     case offline = "Verbindung fehlgeschlagen. Prüfe dein Internet oder wähle Offline."
+    var errorDescription: String? { rawValue }
 }
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        completionHandler(challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust
+                          ? .performDefaultHandling : .cancelAuthenticationChallenge, nil)
+    }
 }
+
 enum FoldSearch {
+    private static let privateSuffixes = Set(["local", "localhost", "internal", "lan", "home", "corp", "intranet",
+                                               "onion", "arpa", "invalid", "test", "example", "localdomain", "private"])
+    private static let sensitive = #"(?i)@|(?:gh[pousr]|github_pat|sk)[_-][a-z0-9_-]{10,}|-----BEGIN [\w ]*PRIVATE KEY|\bbearer\s+\S+|(?:^|[\s?&#;/])(?:password|passwort|passwd|(?:api|private|access)[_ -]?key|token|secret|authorization|signature|session(?:id)?|auth|otp|jwt|sig)\s*[:=]"#
+
+    private static func decoded(_ value: String) -> String {
+        var result = value
+        for _ in 0..<2 {
+            guard let next = result.removingPercentEncoding, next != result else { break }
+            result = next
+        }
+        return result
+    }
+
     static func address(_ raw: String) -> URL? {
-        guard raw.count <= 2048, !raw.contains(where: { $0.isWhitespace }),
-              let u = URL(string: raw), u.scheme?.lowercased() == "https",
-              u.user == nil, u.password == nil, u.port == nil || u.port == 443,
-              let host = u.host?.lowercased(), host.contains("."),
-              host.last?.isLetter == true, !host.hasSuffix(".local"), !host.hasSuffix(".localhost"),
-              !host.hasSuffix(".internal"), !host.hasSuffix(".lan"), !host.contains(":") else { return nil }
-        return u
+        guard raw.utf8.count <= 2048, !raw.contains(where: { $0.isWhitespace }), !raw.contains("\\"),
+              raw.rangeOfCharacter(from: .controlCharacters) == nil,
+              var c = URLComponents(string: raw), c.scheme?.lowercased() == "https",
+              c.user == nil, c.password == nil, c.port == nil || c.port == 443,
+              let host = c.host?.lowercased(), host.utf8.count <= 253, host.contains("."),
+              host.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"#, options: .regularExpression) != nil,
+              let tld = host.split(separator: ".").last, !privateSuffixes.contains(String(tld)),
+              !host.hasSuffix(".localhost.direct"), !host.hasSuffix(".nip.io"), !host.hasSuffix(".sslip.io"),
+              !host.hasSuffix(".localtest.me"), !host.hasSuffix(".lvh.me") else { return nil }
+        let plain = decoded(raw)
+        guard plain.range(of: sensitive, options: .regularExpression) == nil,
+              plain.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        if let items = c.queryItems {
+            var cleanItems: [URLQueryItem] = []
+            for item in items {
+                let key = decoded(item.name).lowercased().filter { $0.isLetter || $0.isNumber }
+                guard !key.hasPrefix("xamz"), !key.hasPrefix("xgoog"),
+                      !["token","secret","password","passwort","credential","signature","apikey","sessionid"].contains(where: { key.contains($0) }),
+                      !["key","sig","auth","authorization","jwt","otp","session","code","passwd","ticket","sid",
+                        "accesskey","oauth","clientid","privatekey","email","state"].contains(key) else { return nil }
+                if !key.hasPrefix("utm") && !["gclid","fbclid","msclkid"].contains(key) { cleanItems.append(item) }
+            }
+            if cleanItems.count != items.count { c.queryItems = cleanItems.isEmpty ? nil : cleanItems }
+        }
+        c.scheme = "https"
+        c.host = host
+        c.fragment = nil
+        c.port = nil
+        if c.path.isEmpty { c.path = "/" }
+        return c.url
     }
+
     static func clean(_ s: String, _ limit: Int) -> String {
-        String(s.prefix(limit * 4)).replacingOccurrences(of: #"(?is)<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<[^>]*>"#, with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "<", with: "‹")
-            .replacingOccurrences(of: ">", with: "›").split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(limit).description
+        let source = String(s.prefix(limit * 8))
+        return source.replacingOccurrences(of: #"(?is)<!--.*?(?:-->|\z)|<(script|style|noscript|template|svg)\b[^>]*>.*?(?:</\1\s*>|\z)|<[^>]*>"#,
+                                           with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "<", with: "‹").replacingOccurrences(of: ">", with: "›")
+            .replacingOccurrences(of: #"[\p{Cf}\p{Cc}]"#, with: " ", options: .regularExpression)
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(limit).description
     }
+
     static func requestURL(_ q: String) throws -> URL {
-        guard !q.isEmpty, q.count <= 300, q.range(of: #"(?i)://|www\.|@|password|passwort|api[_ -]?key|bearer |sk-[a-z0-9]{10}"#, options:.regularExpression) == nil else { throw WebIssue.query }
+        let plain = decoded(q)
+        guard !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, q.count <= 300, q.utf8.count <= 1200,
+              plain.rangeOfCharacter(from: .controlCharacters) == nil,
+              plain.range(of: sensitive, options: .regularExpression) == nil,
+              plain.range(of: #"(?i)://|www\.|password|passwort|api[_ -]?key|bearer |(?:^|\s)[a-z]:[\\/]|(?:^|\s)/(?:users|private|home|var)/"#,
+                          options:.regularExpression) == nil else { throw WebIssue.query }
         var c = URLComponents(string: "https://freeserp.ai/api.php")!
         c.queryItems = [URLQueryItem(name:"index", value:"web"),URLQueryItem(name:"q",value:q),URLQueryItem(name:"size",value:"10")]
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = c.url else { throw WebIssue.query }
         return url
     }
-    static func parse(_ data: Data) throws -> [SearchHit] {
+
+    static func parse(_ data: Data, limit: Int = 5) throws -> [SearchHit] {
         guard let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
               let rows = obj["results"] as? [[String:Any]] else { throw WebIssue.service }
         var hits = [SearchHit]()
@@ -425,45 +526,174 @@ enum FoldSearch {
             guard !snippet.isEmpty, seen.insert(host.lowercased()).inserted else { continue }
             let name = clean(row["title"] as? String ?? "", 100)
             hits.append(SearchHit(title:name.isEmpty ? host : name, url:url, snippet:snippet))
-            if hits.count == 5 { break }
+            if hits.count == limit { break }
         }
         guard !hits.isEmpty else { throw WebIssue.empty }
         return hits
     }
-    static func parts(_ raw: String) throws -> [String] {
+
+    static func parts(_ raw: String, mode: SearchMode = .web) throws -> [String] {
+        guard mode != .offline, raw.utf8.count <= 13000 else { throw WebIssue.query }
         let chunks = raw.components(separatedBy: "||").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard chunks.count <= 3 else { throw WebIssue.query }
-        for q in chunks where address(q) == nil { _ = try requestURL(q) }
-        return chunks
-    }
-    static func research(_ raw: String) async throws -> [SearchHit] {
-        let queries = try parts(raw)
-        if queries.count == 1 { return try await lookup(queries[0]) }
-        return try await withThrowingTaskGroup(of: (Int, [SearchHit]).self) { group in
-            for (index, query) in queries.enumerated() {
-                group.addTask { (index, try await lookup(query)) }
+        guard chunks.count <= (mode == .full ? 6 : 3) else { throw WebIssue.query }
+        var seen = Set<String>()
+        var queries = [String]()
+        for query in chunks {
+            if let url = address(query) {
+                if seen.insert(url.absoluteString).inserted { queries.append(url.absoluteString) }
+            } else {
+                _ = try requestURL(query)
+                if seen.insert(query.lowercased()).inserted { queries.append(query) }
             }
-            var batches = Array(repeating: [SearchHit](), count: queries.count)
-            for try await (index, hits) in group { batches[index] = hits }
-            var unique = Set<URL>()
-            var results = [SearchHit]()
-            for i in 0..<5 {
-                for batch in batches where i < batch.count {
-                    if unique.insert(batch[i].url).inserted { results.append(batch[i]) }
-                }
-            }
-            guard !results.isEmpty else { throw WebIssue.empty }
-            return results
         }
+        return queries
     }
 
-    static func lookup(_ q: String) async throws -> [SearchHit] {
+    // Interleave independent searches, keeping the first result for each canonical URL.
+    static func combine(_ batches: [[SearchHit]]) -> [SearchHit] {
+        var seen = Set<URL>()
+        var hits = [SearchHit]()
+        let longest = batches.map(\.count).max() ?? 0
+        for i in 0..<longest {
+            for batch in batches where i < batch.count {
+                if seen.insert(batch[i].url).inserted { hits.append(batch[i]) }
+            }
+        }
+        // Direct links were explicitly supplied and their text has already been loaded.
+        return hits.filter { $0.pageRead } + hits.filter { !$0.pageRead }
+    }
+
+    static func pageCandidates(_ hits: [SearchHit], directCount: Int) -> [SearchHit] {
+        var seen = Set<String>()
+        let candidates = hits.filter { hit in
+            guard !hit.pageRead, let host = hit.url.host else { return false }
+            return seen.insert(host).inserted
+        }
+        return Array(candidates.prefix(max(0, 6 - directCount)))
+    }
+
+    private struct Batch: Sendable {
+        let index: Int
+        let hits: [SearchHit]
+        let failure: WebIssue?
+    }
+
+    private static func run(_ requests: [String], mode: SearchMode) async throws -> [Batch] {
+        var batches = [Batch]()
+        // At most three active requests, including DNS checks. One bad page is not fatal.
+        for start in stride(from: 0, to: requests.count, by: 3) {
+            try Task.checkCancellation()
+            let groupResult = await withTaskGroup(of: Batch.self, returning: [Batch].self) { group in
+                for index in start..<min(requests.count, start + 3) {
+                    let request = requests[index]
+                    group.addTask {
+                        do {
+                            let hits = try await lookup(request, mode: mode)
+                            return Batch(index: index, hits: hits, failure: nil)
+                        } catch {
+                            return Batch(index: index, hits: [], failure: (error as? WebIssue) ?? .offline)
+                        }
+                    }
+                }
+                var values = [Batch]()
+                for await result in group { values.append(result) }
+                return values
+            }
+            try Task.checkCancellation()
+            batches.append(contentsOf: groupResult.sorted { $0.index < $1.index })
+        }
+        return batches
+    }
+
+    static func research(_ raw: String, mode: SearchMode = .web) async throws -> [SearchHit] {
+        try Task.checkCancellation()
+        let queries = try parts(raw, mode: mode)
+        let batches = try await run(queries, mode: mode)
+        let hits = combine(batches.map(\.hits))
+        guard !hits.isEmpty else { throw batches.compactMap(\.failure).first ?? WebIssue.empty }
+        guard mode == .full else { return hits }
+        // Direct links (including failed attempts) count towards the six-page limit.
+        let attempted = queries.filter { address($0) != nil }.count
+        let candidates = pageCandidates(hits, directCount: attempted)
+        let pages = try await run(candidates.map { $0.url.absoluteString }, mode: mode)
+        var read = [URL: SearchHit]()
+        for page in pages {
+            let item = candidates[page.index]
+            if let source = page.hits.first, source.pageRead, source.url == item.url {
+                read[item.url] = SearchHit(title: item.title, url: item.url, snippet: source.snippet, pageRead: true)
+            }
+        }
+        try Task.checkCancellation()
+        let enriched = hits.map { read[$0.url] ?? $0 }
+        return Array((enriched.filter { $0.pageRead } + enriched.filter { !$0.pageRead }).prefix(6))
+    }
+
+    // Reject local and non-routable destinations, including mixed DNS answers.
+    static func globallyRoutable(_ bytes: [UInt8]) -> Bool {
+        if bytes.count == 4 {
+            let a = bytes[0], b = bytes[1], c = bytes[2]
+            if a == 0 || a == 10 || a == 127 || a >= 224 { return false }
+            if a == 100 && (64...127).contains(b) { return false }
+            if a == 169 && b == 254 || a == 172 && (16...31).contains(b) { return false }
+            if a == 192 && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)) { return false }
+            if a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)) { return false }
+            if a == 203 && b == 0 && c == 113 { return false }
+            return true
+        }
+        guard bytes.count == 16 else { return false }
+        if bytes.starts(with: [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0]) {
+            return globallyRoutable(Array(bytes.suffix(4)))
+        }
+        guard (0x20...0x3f).contains(bytes[0]) else { return false }
+        if bytes.starts(with: [0x20,0x02]) || bytes.starts(with: [0x20,0x01,0x0d,0xb8]) { return false }
+        if bytes.starts(with: [0x20,0x01]) && bytes[2] <= 1 { return false }
+        return true
+    }
+
+    #if canImport(Darwin)
+    private static func publicDNS(_ host: String) throws {
+        var first: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, nil, &first) == 0, let head = first else { throw WebIssue.offline }
+        defer { freeaddrinfo(head) }
+        var node = first
+        var valid = false
+        while let record = node {
+            let item = record.pointee
+            node = item.ai_next
+            guard let addr = item.ai_addr else { continue }
+            let bytes: [UInt8]
+            if item.ai_family == AF_INET {
+                let v4 = UnsafeRawPointer(addr).assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr
+                bytes = withUnsafeBytes(of: v4) { Array($0) }
+            } else if item.ai_family == AF_INET6 {
+                let v6 = UnsafeRawPointer(addr).assumingMemoryBound(to: sockaddr_in6.self).pointee.sin6_addr
+                bytes = withUnsafeBytes(of: v6) { Array($0) }
+            } else { continue }
+            guard globallyRoutable(bytes) else { throw WebIssue.link }
+            valid = true
+        }
+        if !valid { throw WebIssue.offline }
+    }
+    #endif
+
+    static func lookup(_ q: String, mode: SearchMode = .web) async throws -> [SearchHit] {
+        try Task.checkCancellation()
+        guard mode != .offline else { throw WebIssue.offline }
         let direct = address(q)
         let url = try direct ?? requestURL(q)
+        guard let host = url.host else { throw WebIssue.link }
+        #if canImport(Darwin)
+        try await Task.detached(priority: .utility) { try publicDNS(host) }.value
+        try Task.checkCancellation()
+        #else
+        throw WebIssue.offline
+        #endif
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpShouldSetCookies = false
         cfg.httpCookieStorage = nil
         cfg.urlCredentialStorage = nil
+        cfg.urlCache = nil
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.timeoutIntervalForResource = 18
         cfg.timeoutIntervalForRequest = 12
         let session = URLSession(configuration:cfg, delegate:NoRedirect(), delegateQueue:nil)
@@ -480,11 +710,14 @@ enum FoldSearch {
         }
         try Task.checkCancellation()
         if direct != nil {
-            let html = String(decoding:data,as:UTF8.self).replacingOccurrences(of:#"(?is)^.*?<body\b[^>]*>"#,with:"",options:.regularExpression)
+            var html = String(decoding:data,as:UTF8.self)
+            if let body = html.range(of: #"(?i)<body\b[^>]*>"#, options: .regularExpression) {
+                html = String(html[body.upperBound...])
+            }
             let excerpt = clean(html, 3000)
             guard !excerpt.isEmpty else { throw WebIssue.link }
-            return [SearchHit(title:url.host ?? "Webseite",url:url,snippet:excerpt)]
+            return [SearchHit(title: host, url: url, snippet: excerpt, pageRead: true)]
         }
-        return try parse(data)
+        return try parse(data, limit: mode == .full ? 6 : 5)
     }
 }

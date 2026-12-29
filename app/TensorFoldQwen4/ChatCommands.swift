@@ -9,7 +9,7 @@ struct ChatCommand {
         guard start.hasPrefix("/") else { return nil }
         let parts = start.split(maxSplits: 1, whereSeparator: \.isWhitespace)
         let key = String(parts[0]).lowercased()
-        guard ["/merke", "/erinnere", "/web", "/wissen", "/diagramm", "/compact", "/hilfe", "/aufgaben"].contains(key) else { return nil }
+        guard ["/merke", "/erinnere", "/web", "/wissen", "/diagramm", "/compact", "/hilfe", "/aufgaben", "/python"].contains(key) else { return nil }
         return Self(name: key, argument: parts.count == 2 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : "")
     }
 

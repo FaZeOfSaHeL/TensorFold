@@ -342,6 +342,10 @@ private final class BigStackExecutor {
 final class EngineManager: ObservableObject {
     let pc = PCConnection()
     let cloudSync = CloudSync()
+    let deviceAccess = DeviceAccess()
+    @Published var pythonEnabled = false {
+        didSet { if pythonEnabled != oldValue { needsContextReplay = true } }
+    }
     private var ggufSession: GGUFSession?
     private var ggufStop: GGUFStop?
     var usingGGUF: Bool { ggufSession != nil }
@@ -431,8 +435,9 @@ final class EngineManager: ObservableObject {
     private func approve(_ call: ParsedToolCall) async -> Bool {
         guard toolsEnabled, !preferences.disabledTools.contains(call.name), isUnlocked,
               UIApplication.shared.applicationState == .active, !Task.isCancelled else { return false }
-        if call.name == "get_device_info" { return true }
-        guard ToolCatalog.names[call.name] != nil else { return false }
+        guard deviceAccess.mode != .off, !isTemporary, !isRemoteMode,
+              ToolCatalog.names[call.name] != nil else { return false }
+        if call.name == "get_device_info" && deviceAccess.mode == .all { return true }
         let details = call.arguments.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: "\n")
         guard details.count <= 1400 else { return false }
         return await withCheckedContinuation { pending in
@@ -961,6 +966,7 @@ final class EngineManager: ObservableObject {
     func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            deviceAccess.endSession()
             answerPermission(false)
             persistActiveThread()
             cloudSync.pause()
@@ -1564,7 +1570,8 @@ final class EngineManager: ObservableObject {
         document: AttachedDocument? = nil,
         voice: VoiceManager? = nil,
         appendToAssistantIndex: Int? = nil,
-        queuedSearch: SearchMode? = nil
+        queuedSearch: SearchMode? = nil,
+        forceSearch: Bool = false
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!trimmed.isEmpty || image != nil || document != nil), !isGenerating, canChat else { return }
@@ -1629,8 +1636,22 @@ final class EngineManager: ObservableObject {
         let config = preferences
         let project = activeProject
         let refreshPersonal = !isTemporary && preferences.useNotes && !preferences.notes.isEmpty
-        let searching = !isTemporary && !remote && !isContinuation && (queuedSearch ?? searchMode).wants(trimmed)
-        let useTools = nativeGGUF == nil && !isTemporary && toolsEnabled && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
+        let mode = queuedSearch ?? searchMode
+        let searching = !isTemporary && !remote && !isContinuation && mode != .offline && (forceSearch || mode.wants(trimmed))
+        let python = pythonEnabled && !isTemporary
+        let capabilities = !isContinuation && !searching && SearchMode.isCapabilityQuestion(trimmed)
+        let useTools = nativeGGUF == nil && !isTemporary && toolsEnabled && deviceAccess.mode != .off && document == nil && !searching && !remote && !priorMessagesSnapshot.contains { $0.toolRecords.contains { $0.name == "web_search" } }
+        var extras = ""
+        if python {
+            extras += "\nFor calculations or data analysis you may propose self-contained Python 3 standard library code in a fenced python block, using print(). The user must review and run it manually using the Python button. No network, external packages or device paths. Never claim to have executed code."
+        }
+        if capabilities {
+            let tools = useTools ? ToolCatalog.names.keys.filter { !preferences.disabledTools.contains($0) }.sorted().joined(separator: ", ") : ""
+            let access = tools.isEmpty ? "keine automatischen Gerätewerkzeuge" : "verfügbare Werkzeuge nach Freigabe: " + tools
+            let web = tempChat || remote ? "deaktiviert" : mode.rawValue
+            extras += "\nDu bist TensorFold für iOS. Erkläre kurz auf Deutsch, was du in dieser Sitzung kannst. Du kannst Texte, Code und vom Nutzer angehängte Dokumenttexte bearbeiten. Webmodus: \(web). Python-Konsole mit manuellem Start im Chat. Gerätezugriff: \(access). Kein Zugriff auf fremde App-Daten. Erfinde keine Freigaben. Führe für diese Frage keine Aktion aus."
+        }
+        let assistance = extras
         let allowWeb = false
         let imgMaxTok = visionMaxTokens
         let docsURL = documentsURL
@@ -1686,32 +1707,35 @@ final class EngineManager: ObservableObject {
                 self.scheduleNextPrompt()
             }
 
-            let personal: String
+            let profileText: String
             if tempChat {
-                personal = "Antworte in der Sprache der Frage."
+                profileText = "Antworte in der Sprache der Frage."
             } else {
-                personal = await Task.detached(priority: .userInitiated) {
+                profileText = await Task.detached(priority: .userInitiated) {
                     let similar = config.related(userPrompt, project: project)
                     return config.context(userPrompt, project: project, similar: similar)
                 }.value
             }
             guard !Task.isCancelled else { return }
+            let personal = profileText + assistance
             var effectiveUserPrompt = originalPrompt
             if searching {
-                self.statusBanner = FoldSearch.address(trimmed) == nil ? "Websuche läuft …" : "Lese Webseite …"
-                let task = Task { try await FoldSearch.research(trimmed) }
+                self.statusBanner = mode == .full ? "Suche und lese Webquellen …" :
+                    (FoldSearch.address(trimmed) == nil ? "Websuche läuft …" : "Lese Webseite …")
+                let task = Task { try await FoldSearch.research(trimmed, mode: mode) }
                 self.searchTask = task
                 defer { self.searchTask = nil }
                 do {
                     let found = try await task.value
                     try Task.checkCancellation()
                     guard !task.isCancelled else { throw CancellationError() }
-                    let hits = Array(found.prefix(self.contextLength <= 4096 ? 3 : 5))
+                    let hits = Array(found.prefix(mode == .full ? 6 : (self.contextLength <= 4096 ? 3 : 5)))
                     guard !hits.isEmpty else { throw WebIssue.empty }
-                    let budget = min(3000, Int(self.contextLength) / 2) / hits.count
+                    let totalBudget = mode == .full ? min(9000, Int(self.contextLength)) : min(3000, Int(self.contextLength) / 2)
+                    let budget = totalBudget / hits.count
                     var evidence = [String]()
                     for (i, hit) in hits.enumerated() {
-                        let label = "[\(i + 1)] \(hit.title)"
+                        let label = "[\(i + 1)] \(hit.title)" + (mode == .full ? (hit.pageRead ? " · Webseite" : " · Suchauszug") : "")
                         let text = String(hit.snippet.prefix(budget))
                         self.messages[assistantIdx].toolRecords.append(ToolExecutionRecord(name:"web_search", argumentsSummary:hit.url.absoluteString, output:label + "\n" + text, durationMs:0, isError:false))
                         evidence.append("\(label) (\(hit.url.host ?? "")) \(text)")
@@ -1831,7 +1855,7 @@ final class EngineManager: ObservableObject {
 
             let thinkOpen = thinking ? "<think>\n" : "<think>\n\n</think>\n\n"
             let mediaTag = (rgbPayload != nil) ? "<|vision_start|><|image_pad|><|vision_end|>" : ""
-            let needsFullReset = refreshPersonal || document != nil || searching || !self.hasActiveConversation || self.needsContextReplay
+            let needsFullReset = refreshPersonal || capabilities || document != nil || searching || !self.hasActiveConversation || self.needsContextReplay
 
             var turnPrompt: String
             if needsFullReset {
@@ -1971,7 +1995,7 @@ final class EngineManager: ObservableObject {
                 finalMetalBytes = result.stats.metal_allocated_bytes
 
                 if result.cancelled { break }
-                if !useTools || round == maxToolRounds {
+                if !useTools || capabilities || round == maxToolRounds {
                     completed = true
                     break
                 }
@@ -1992,7 +2016,9 @@ final class EngineManager: ObservableObject {
                 for call in parsed.calls {
                     self.statusBanner = "Werkzeug läuft: \(call.name)..."
                     let rec: ToolExecutionRecord
-                    if await self.approve(call) && !Task.isCancelled {
+                    if await self.approve(call), !Task.isCancelled, self.isUnlocked, self.toolsEnabled,
+                       self.deviceAccess.mode != .off, !self.preferences.disabledTools.contains(call.name),
+                       UIApplication.shared.applicationState == .active {
                         rec = await ToolRuntime.execute(call, allowWebFetch: allowWeb, documentsURL: docsURL)
                     } else {
                         rec = ToolExecutionRecord(name: call.name, argumentsSummary: "", output: "Zugriff abgelehnt", durationMs: 0, isError: true)

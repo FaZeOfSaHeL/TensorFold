@@ -1,6 +1,15 @@
-# TensorFold 0.9.2 · Build 23
+# TensorFold 0.9.3 · Build 24
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## Neu in Build 24
+
+Im Chat öffnet der Globus das Menü für Web, Python und Gerätezugriff.
+
+- „Vollzugriff“ unter Web sucht mit FreeSerp und liest bis zu sechs öffentliche HTTPS-Seiten. Fragen zu den Fähigkeiten von TensorFold bleiben lokal, sofern du keine ausdrückliche Suche verlangst. Du kannst bis zu sechs Suchbegriffe oder direkte HTTPS-Links mit `||` trennen. Keine privaten Daten eingeben. Im PC-Modus und in temporären Chats bleibt die Websuche aus.
+- Mit „Python für KI-Antworten“ kann das Modell Programme zur Prüfung vorschlagen. Öffne die Konsole direkt oder mit `/python print(6 * 7)`. Erst „Ausführen“ startet den Code auf dem iPhone. Die Umgebung startet für jeden Lauf neu, nutzt Pyodide und hat keinen direkten Geräte- oder Internetzugriff. Die Ausgabe kannst du als Textdatei an den Chat anhängen.
+- „Gerätezugriff“ zeigt die iOS-Rechte und lässt dich einen Ordner auswählen. Nur von dir ausgewählte Inhalte gelangen in den Chat. „Alle iOS-Freigaben“ bleibt auf die von iOS zugelassenen Funktionen beschränkt. Der Ordnerzugriff und dieser erweiterte Modus enden beim Wechsel in den Hintergrund. Bereits erteilte Systemrechte kannst du in den iOS-Einstellungen ändern.
+- Zum Erstellen der IPA fügt der Workflow die geprüfte Offline-Python-Umgebung vor dem Signieren in das App-Paket ein. Bei manuellen Builds vor der Signatur `python3 scripts/pack_python.py "$app/PythonBox.html"` mit dem Pfad zum App-Paket als `$app` ausführen. Die Lizenztexte liegen im erzeugten HTML-Dokument.
 
 ## Neu in Build 23
 

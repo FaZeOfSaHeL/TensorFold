@@ -63,6 +63,7 @@ jobs:
           import Foundation
           @main struct Tests {
            static func main() async throws {
+              try runWebModeTests()
               precondition(!SearchMode.offline.wants("Wetter heute"))
               precondition(SearchMode.auto.wants("Aktuelle Angebote"))
               precondition(!SearchMode.auto.wants("Erkläre die Addition"))
@@ -80,7 +81,7 @@ jobs:
            }
           }
           END_TEST
-          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift Test.swift -o SearchTests
+          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift Test.swift -o SearchTests
           ./SearchTests
           { echo 'import Foundation'; sed -n '/^enum StaticSnippet {/,/^}/p' app/TensorFoldQwen4/CodePreview.swift; } > Preview.swift
           cat >> Preview.swift <<'END_PREVIEW'
@@ -120,6 +121,8 @@ jobs:
           mkdir -p "$app/Frameworks/llama.framework"
           cp "$lib/llama" "$lib/Info.plist" "$app/Frameworks/llama.framework/"
           cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
+          python3 scripts/pack_python.py "$app/PythonBox.html"
+          test -s "$app/PythonBox.html"
           binary="$app/Frameworks/llama.framework/llama"
           chmod 755 "$binary"
           if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
@@ -132,8 +135,8 @@ jobs:
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 23
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 0.9.2
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 24
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 0.9.3
           # Sign a throwaway copy in dependency order. The IPA remains unsigned.
           trial="$RUNNER_TEMP/SignTest.app"
           ditto "$app" "$trial"
@@ -142,8 +145,8 @@ jobs:
           codesign -f -s - --timestamp=none "$trial"
           codesign --verify --deep --strict --verbose=2 "$trial"
           echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.9.2"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "23"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "0.9.3"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "24"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -155,7 +158,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 0.9.2 (23) · SHA-256'
+            echo '### TensorFold 0.9.3 (24) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

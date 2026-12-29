@@ -57,7 +57,8 @@ private final class Measurements: ObservableObject {
         let geometry = "screen=\(height) frame=\(frameY ?? -1) guide=\(guide.minY) send=\(rect.minY)...\(rect.maxY)"
         record("\(stage) \(ok ? "PASS" : "FAIL") \(geometry) gap=\(gap) movement=\(moved)")
         // Keep this exact layout on screen until the host finishes its screenshot.
-        for _ in 0..<200 {
+        // On a freshly booted runner the first simctl screenshot may take a minute.
+        for _ in 0..<1200 {
             if FileManager.default.fileExists(atPath: folder.appendingPathComponent(stage + ".ack").path) { return }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -81,6 +82,7 @@ private struct KeyboardProbe: View {
     @State private var draft = "Test"
     @FocusState private var focused: Bool
     @StateObject private var measurements = Measurements()
+    @StateObject private var python = LocalPythonRunner()
 
     private var panel: some View {
         ChatInputPanel(placeholder: "Nachricht schreiben …", text: $draft, focus: $focused,
@@ -110,6 +112,11 @@ private struct KeyboardProbe: View {
             }
             .tabItem { Label("Chat", systemImage: "message") }.tag(2)
         }
+        .background {
+            if let page = python.browser {
+                PythonWebHost(page: page).frame(width: 8, height: 8).allowsHitTesting(false).opacity(0.01)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) {
             measurements.endFrame = $0.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
         }
@@ -122,6 +129,17 @@ private struct KeyboardProbe: View {
             await measurements.capture("multi", visible: true)
             focused = false
             await measurements.capture("dismissed", visible: false)
+            python.run("from statistics import mean\nprint('Ergebnis', mean([12,18,24]))\n6*7")
+            for _ in 0..<290 {
+                if !python.busy { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            if python.problem.isEmpty && python.output.contains("Ergebnis 18") && python.output.contains("42") {
+                measurements.record("PYTHON PASS Mittelwert 18 und Produkt 42")
+            } else {
+                measurements.didFail = true
+                measurements.record("PYTHON FAIL \(python.problem.prefix(900)) \(python.output.prefix(120))")
+            }
             measurements.record(measurements.didFail ? "RESULT FAIL" : "RESULT PASS")
         }
     }

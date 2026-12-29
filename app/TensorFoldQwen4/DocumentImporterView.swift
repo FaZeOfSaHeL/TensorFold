@@ -118,6 +118,9 @@ private struct ReadingBatch {
 struct DocumentImporterView: View {
     @EnvironmentObject private var engine: EngineManager
     @Environment(\.dismiss) private var dismiss
+    private let folder: DeviceFolder?
+    private let path: [String]
+    @State private var destination: UUID?
     @State private var choosing = false
     @State private var working = false
     @State private var batch = ReadingBatch()
@@ -126,6 +129,22 @@ struct DocumentImporterView: View {
     @State private var keep = false
     @State private var reader: Task<ReadingBatch, Never>?
     @State private var revision = UUID()
+
+    init(folder: DeviceFolder? = nil, path: [String] = []) {
+        self.folder = folder
+        self.path = path
+    }
+
+    private var allowed: Bool {
+        guard engine.isUnlocked else { return false }
+        guard let folder else { return true }
+        return engine.deviceAccess.folder?.id == folder.id
+    }
+
+    private var canAttach: Bool {
+        allowed && !working && destination == engine.activeThreadId &&
+            engine.composerDocument == nil && engine.composerImage == nil
+    }
     private var tableFiles: [String] {
         let names = Set(batch.passages.map(\.filename))
         return names.filter { ["csv", "tsv", "txt"].contains(($0 as NSString).pathExtension.lowercased()) }.sorted()
@@ -134,7 +153,11 @@ struct DocumentImporterView: View {
     var body: some View {
         List {
             Section {
-                Button { choosing = true } label: { Label("Dateien auswählen", systemImage: "doc.badge.plus") }.disabled(working)
+                if folder != nil {
+                    Label(path.last ?? "Datei", systemImage: "doc.text")
+                } else {
+                    Button { choosing = true } label: { Label("Dateien auswählen", systemImage: "doc.badge.plus") }.disabled(working)
+                }
                 if working { ProgressView("Lokale Texterkennung …") }
             } footer: {
                 Text("Bis zu acht PDFs, Bilder, Textdateien, DOCX-, XLSX- oder ZIP-Dateien. Die Vorschau zeigt den Text, den du an die nächste Nachricht anhängst.")
@@ -153,20 +176,28 @@ struct DocumentImporterView: View {
                 Section {
                     TextField("Passagen nach Stichwörtern filtern", text: $query).submitLabel(.search).onSubmit { update() }
                     Button("Auszug aktualisieren") { update() }
-                    Toggle("Auszug im Chat speichern", isOn: $keep)
+                    if !engine.isTemporary { Toggle("Auszug im Chat speichern", isOn: $keep) }
                 } footer: {
-                    Text("Verwendet werden gemeinsame Wörter ab drei Zeichen. Ohne Suchbegriff wird der Anfang jeder Datei bevorzugt. Antworten und Dateinamen bleiben im Chat.")
+                    Text(engine.isTemporary
+                         ? "Der Auszug bleibt im temporären Chat. Beim Chatwechsel wird er verworfen."
+                         : "Verwendet werden gemeinsame Wörter ab drei Zeichen. Ohne Suchbegriff wird der Anfang jeder Datei bevorzugt. Antworten und Dateinamen bleiben im Chat.")
                 }
                 if let excerpt {
                     Section {
                         if excerpt.wasTruncated { Label("Es wird nur ein Auszug verwendet.", systemImage: "scissors") }
+                        if destination != engine.activeThreadId {
+                            Text("Der Chat wurde gewechselt. Öffne das Dokument im gewünschten Chat erneut.")
+                        } else if engine.composerDocument != nil || engine.composerImage != nil {
+                            Text("Dein Entwurf enthält bereits einen Anhang. Entferne ihn zuerst im Chat.")
+                        }
                         Button("An Chat anhängen") {
+                            guard canAttach else { return }
                             var doc = excerpt
-                            doc.keepInHistory = keep
+                            doc.keepInHistory = keep && !engine.isTemporary
                             engine.composerDocument = doc
                             engine.selectedTab = 2
                             dismiss()
-                        }.disabled(engine.composerImage != nil || working)
+                        }.disabled(!canAttach)
                         ShareLink(item: excerpt.text) { Label("Auszug teilen", systemImage: "square.and.arrow.up") }
                         Text(excerpt.text).font(.footnote).textSelection(.enabled)
                     } header: { Text("Vorschau · \(excerpt.charCount) Zeichen") }
@@ -174,24 +205,48 @@ struct DocumentImporterView: View {
             }
         }
         .navigationTitle("Dokumente").navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if destination == nil { destination = engine.activeThreadId }
+            if let folder, reader == nil, allowed {
+                let path = self.path
+                read {
+                    do {
+                        let file = try folder.checked(path, directory: false)
+                        return await ReadingBatch.load([file])
+                    } catch {
+                        return ReadingBatch(warnings: ["Diese Datei ist nicht mehr verfügbar oder liegt außerhalb des ausgewählten Ordners."])
+                    }
+                }
+            }
+        }
         .onChange(of: query) { _, _ in revision = UUID(); excerpt = nil }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             do {
                 let urls = try result.get()
-                working = true
-                batch = ReadingBatch()
-                excerpt = nil
-                revision = UUID()
-                let task = Task.detached(priority: .userInitiated) { await ReadingBatch.load(urls) }
-                reader = task
-                Task {
-                    batch = await task.value
-                    working = false
-                    if !task.isCancelled { update() }
-                }
+                guard allowed else { return }
+                read { await ReadingBatch.load(urls) }
             } catch { batch.warnings = [error.localizedDescription] }
         }
-        .onDisappear { reader?.cancel() }
+        .onDisappear {
+            if working { reader?.cancel(); reader = nil; working = false }
+        }
+    }
+    private func read(_ operation: @escaping @Sendable () async -> ReadingBatch) {
+        reader?.cancel()
+        working = true
+        batch = ReadingBatch()
+        excerpt = nil
+        keep = false
+        revision = UUID()
+        let task = Task.detached(priority: .userInitiated, operation: operation)
+        reader = task
+        Task {
+            let result = await task.value
+            guard !task.isCancelled, allowed else { return }
+            batch = result
+            working = false
+            update()
+        }
     }
     private func update() {
         let stamp = UUID()

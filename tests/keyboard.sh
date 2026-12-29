@@ -11,7 +11,7 @@ mkdir -p "$app"
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
     -sdk "$sdk" -target "$(uname -m)-apple-ios18.0-simulator" \
-    app/TensorFoldQwen4/ChatKeyboardLayout.swift tests/KeyboardProbe.swift \
+    app/TensorFoldQwen4/ChatKeyboardLayout.swift app/TensorFoldQwen4/LocalPythonRunner.swift tests/KeyboardProbe.swift \
     -o "$app/KeyboardProbe"
 cat >"$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,6 +29,7 @@ cat >"$app/Info.plist" <<'PLIST'
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 </dict></plist>
 PLIST
+python3 scripts/pack_python.py "$app/PythonBox.html"
 codesign --force --sign - "$app"
 device="$(python3 - <<'PY'
 import json, subprocess
@@ -66,8 +67,8 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 docs="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 xcrun simctl launch "$device" "$bundle" -AppleLanguages '(de)' -AppleLocale de_DE
-for stage in single multi dismissed RESULT; do
-    for ((attempt=0;attempt<80;attempt++)); do
+for stage in single multi dismissed PYTHON RESULT; do
+    for ((attempt=0;attempt<110;attempt++)); do
         if grep -q "^KEYBOARD $stage " "$docs/probe.log" 2>/dev/null; then break; fi
         sleep 0.5
     done
@@ -79,7 +80,7 @@ for stage in single multi dismissed RESULT; do
     fi
     cp "$docs/probe.log" "$out/geometry.log"
     grep "^KEYBOARD $stage " "$out/geometry.log"
-    if [[ "$stage" != RESULT ]]; then
+    if [[ "$stage" != RESULT && "$stage" != PYTHON ]]; then
         xcrun simctl io "$device" screenshot "$out/$stage.png"
         touch "$docs/$stage.ack"
     fi

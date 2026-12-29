@@ -76,6 +76,7 @@ struct CommandCenterView: View {
                 example("/erinnere 10m ", "Erinnerung planen, auch mit h oder d")
                 example("/web ", "Einmalige Websuche mit Vorschau")
                 example("/wissen", "Lokale Wissenssammlung")
+                example("/python ", "Python-Code lokal prüfen und ausführen")
                 example("/diagramm", "Daten als Diagramm darstellen")
                 example("/aufgaben", "Warteschlange öffnen")
                 example("/compact", "Qwen4-Verlauf zusammenfassen")
@@ -113,7 +114,7 @@ struct CommandCenterView: View {
             Button("Einmal online suchen") {
                 do {
                     _ = try FoldSearch.parts(cmd.argument)
-                    engine.sendPrompt(cmd.argument, voice: voice, queuedSearch: .web)
+                    engine.sendPrompt(cmd.argument, voice: voice, queuedSearch: .web, forceSearch: true)
                     if engine.isGenerating { clearCommand(); dismiss() }
                 } catch { result = error.localizedDescription }
             }.disabled(engine.isGenerating || !engine.canChat || engine.isRemoteMode || cmd.argument.isEmpty)

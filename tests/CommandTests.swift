@@ -25,5 +25,8 @@ func runCommandTests() {
     precondition(ChatStarter.insert("", into: "", hasMessages: false) == nil)
     precondition(ChatStarter.insert(plan, into: "", hasMessages: false) == plan)
     print("STARTER_TESTS_OK")
+    precondition(ChatCommand.parse("/python print(5)")?.argument == "print(5)")
+    precondition(ChatCommand.parse("/python\nfor i in range(3):\n    print(i)")?.argument == "for i in range(3):\n    print(i)")
+    precondition(ChatCommand.parse("/python3rd") == nil)
     print("COMMAND_TESTS_OK")
 }

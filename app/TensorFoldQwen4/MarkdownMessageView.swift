@@ -323,6 +323,7 @@ private struct CodeBlockView: View {
     let code: String
     @State private var copied = false
     @State private var showPreview = false
+    @State private var showPython = false
     @State private var export = false
     @State private var exportFailed = false
     @State private var snapshot = ""
@@ -338,6 +339,16 @@ private struct CodeBlockView: View {
                     .font(.system(.caption, design: .monospaced)).lineLimit(1)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                if ["python", "python3", "py"].contains(language.lowercased()) {
+                    Button {
+                        snapshot = code
+                        showPython = true
+                    } label: {
+                        Label("Python", systemImage: "play.circle").font(.caption.bold()).frame(minHeight: 40)
+                    }
+                    .accessibilityLabel("Python-Code vor dem Ausführen prüfen")
+                    .disabled(code.isEmpty)
+                }
                 if kind != nil {
                     Button {
                         snapshot = code
@@ -381,6 +392,14 @@ private struct CodeBlockView: View {
         }
         .background(Color.black.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .sheet(isPresented: $showPython) {
+            NavigationStack {
+                PythonConsoleView(code: snapshot)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Schließen") { showPython = false } }
+                    }
+            }
+        }
         .sheet(isPresented: $showPreview) {
             if let kind { CodePreview(source: snapshot, kind: kind) }
         }

@@ -48,6 +48,8 @@ struct SettingsHub: View {
                     NavigationLink { ProbeView() } label: { Label("Gerät testen", systemImage: "stethoscope") }
                 }
                 Section("Daten und Zugriff") {
+                    NavigationLink { DeviceAccessView() } label: { Label("Gerätezugriff", systemImage: "iphone") }
+                    NavigationLink { PythonConsoleView() } label: { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
                     NavigationLink { PrivacyOptions() } label: { Label("Schutz und Werkzeuge", systemImage: "lock.shield") }
                     NavigationLink { BackupCenterView() } label: { Label("Chat-Sicherungen", systemImage: "externaldrive") }
                     NavigationLink { VersionView() } label: { Label("Version und Updates", systemImage: "arrow.down.circle") }
@@ -217,7 +219,7 @@ private struct PrivacyOptions: View {
                     })).disabled(!engine.toolsEnabled)
                 }
             } footer: {
-                Text("Außer für Geräteinfos fragt TensorFold vor jeder Ausführung nach. Mit Webquellen oder angehängten Dokumenten sind Werkzeuge für die Anfrage gesperrt. Die Websuche stellst du direkt im Chat ein.")
+                Text("Im Modus „Nachfragen“ bestätigst du jedes Werkzeug. „Alle iOS-Freigaben“ erlaubt Geräteinfos direkt. Weitere Aktionen brauchen deine Bestätigung. Mit Webquellen oder angehängten Dokumenten sind Werkzeuge für die Anfrage gesperrt. Die Websuche stellst du direkt im Chat ein.")
             }
         }.navigationTitle("Schutz und Werkzeuge").navigationBarTitleDisplayMode(.inline)
     }
@@ -312,8 +314,8 @@ private struct ModelComparisonView: View {
 private struct VersionView: View {
     @State private var result = ""
     @State private var available: URL?
-    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 23
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9.2"
+    private let installed = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 24
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9.3"
     private let root = "https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/refs/heads/test/tensorfold-0.7.1/"
     var body: some View {
         Form {

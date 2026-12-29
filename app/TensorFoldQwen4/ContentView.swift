@@ -848,7 +848,7 @@ private struct ChatScrollMetrics: Equatable {
 }
 
 private enum ChatSheet: String, Identifiable {
-    case history, queue, documents, speech, commands, knowledge, table
+    case history, queue, documents, speech, commands, knowledge, table, python, access
     var id: String { rawValue }
 }
 
@@ -868,6 +868,8 @@ struct ChatView: View {
     @State private var proposal: String?
     @State private var tableSource = ""
     @State private var knowledgeQuery = ""
+    @State private var pythonSource = ""
+    @State private var pythonCommand: String?
     @AppStorage("tf.openTimers") private var openTimers = false
     @State private var sheet: ChatSheet?
     @State private var acceptances = 0
@@ -893,6 +895,11 @@ struct ChatView: View {
             .sheet(item: $sheet) { selected in
                 switch selected {
                 case .history: ThreadLibraryView()
+                case .python:
+                    NavigationStack {
+                        PythonConsoleView(code: pythonSource, originalCommand: pythonCommand).toolbar { closeSheet }
+                    }
+                case .access: NavigationStack { DeviceAccessView().toolbar { closeSheet } }
                 case .knowledge: NavigationStack { KnowledgeShelfView(initialQuery: knowledgeQuery) }
                 case .table: NavigationStack { TableAnalysisView(text: tableSource).toolbar { closeSheet } }
                 case .commands:
@@ -994,6 +1001,10 @@ struct ChatView: View {
             } label: { Label("Tabelle und Diagramm", systemImage: "chart.bar.xaxis") }
             Button { sheet = .queue } label: {
                 Label("Aufgaben (\(engine.pendingCount))", systemImage: "list.bullet.rectangle")
+            }
+            Button { openPython() } label: { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
+            if !engine.isTemporary {
+                Button { endEditing(); sheet = .access } label: { Label("Gerätezugriff", systemImage: "iphone") }
             }
             Button { sheet = .speech } label: { Label("Sprache und Diktat", systemImage: "waveform") }
             Toggle("Antworten vorlesen", isOn: $voice.autoSpeakEnabled)
@@ -1189,14 +1200,10 @@ struct ChatView: View {
     private var composerControls: some View {
         HStack(spacing: 4) {
             attachmentMenu
-            if !engine.isTemporary && !engine.isRemoteMode {
-                if isDraftFocused {
-                    SearchControls().labelStyle(.iconOnly)
-                } else {
-                    SearchControls()
-                }
+            if !engine.isTemporary {
+                SearchControls(access: engine.deviceAccess, compact: isDraftFocused,
+                               python: { openPython() }, device: { endEditing(); sheet = .access })
             }
-            if engine.isRemoteMode { Label("PC", systemImage: "desktopcomputer").font(.caption.weight(.medium)) }
             if !engine.usingGGUF && !engine.isRemoteMode && !engine.isGenerating {
                 Button { engine.enableThinking.toggle() } label: {
                     Image(systemName: "brain.head.profile").frame(width: 38, height: 40)
@@ -1405,6 +1412,14 @@ struct ChatView: View {
         }
     }
 
+    private func openPython(_ command: ChatCommand? = nil) {
+        endEditing()
+        let current = command ?? ChatCommand.parse(engine.composerDraft)
+        pythonSource = current?.name == "/python" ? current?.argument ?? "" : ""
+        pythonCommand = current?.name == "/python" ? engine.composerDraft : nil
+        sheet = .python
+    }
+
     private func showCommands(suggested: String? = nil) {
         commandDraft = engine.composerDraft
         originalID = engine.activeThreadId
@@ -1415,6 +1430,7 @@ struct ChatView: View {
 
     private func handle(_ command: ChatCommand) {
         isDraftFocused = false
+        if command.name == "/python" { openPython(command); return }
         guard !engine.isTemporary || command.name == "/diagramm" else {
             engine.lastError = "Dieser Kurzbefehl ist im temporären Chat deaktiviert."
             return
@@ -1741,35 +1757,74 @@ private struct FoldStart: View {
 
 private struct SearchControls: View {
     @EnvironmentObject var engine: EngineManager
+    @ObservedObject var access: DeviceAccess
+    let compact: Bool
+    let python: () -> Void
+    let device: () -> Void
     @State private var pending: SearchMode = .offline
     @State private var consent = false
+
+    private var name: String {
+        if engine.isRemoteMode { return "PC" }
+        return engine.searchMode == .full ? "Voll" : engine.searchMode.rawValue
+    }
+
+    private var permissionText: String {
+        let detail = pending == .full
+            ? "Vollzugriff durchsucht das öffentliche Web und öffnet bis zu sechs HTTPS-Quellen pro Anfrage. Bei der Suche erhalten die Zielseiten deine IP-Adresse."
+            : (pending == .auto ? "Auto sucht bei passenden Stichwörtern und direkten Links." : "Web sucht bei allgemeinen Textfragen und öffnet direkte HTTPS-Links.")
+        return detail + "\n\nSuchtexte gehen an FreeSerp, auch bei Diktat, Wiederholungen und eingereihten Nachrichten. Direkte Links gehen an die jeweilige Seite. Anhänge und der Chatverlauf werden nicht mitgesendet. Bitte keine vertraulichen Angaben eingeben. Gilt bis zum Umschalten oder Neustart."
+    }
+
     var body: some View {
-        HStack {
-            Menu {
-                ForEach(SearchMode.allCases, id: \.rawValue) { mode in
-                    Button {
-                        if mode == .offline { engine.searchMode = mode }
-                        else { pending = mode; consent = true }
-                    } label: {
-                        Label(mode.rawValue, systemImage: engine.searchMode == mode ? "checkmark" : "circle")
-                            .labelStyle(.titleAndIcon)
+        Menu {
+            Section("Webzugriff") {
+                if engine.isRemoteMode {
+                    Label("Websuche im PC-Modus aus", systemImage: "desktopcomputer")
+                } else {
+                    ForEach(SearchMode.allCases, id: \.rawValue) { mode in
+                        Button {
+                            if mode == .offline { engine.searchMode = mode }
+                            else if mode != engine.searchMode { pending = mode; consent = true }
+                        } label: {
+                            Label(mode.rawValue, systemImage: engine.searchMode == mode ? "checkmark" : "globe")
+                        }
+                        .disabled(engine.isGenerating)
                     }
                 }
-            } label: {
-                Label(engine.searchMode == .offline && engine.isRemoteMode ? "Web aus" : engine.searchMode.rawValue,
-                      systemImage: engine.searchMode == .offline ? "globe" : "globe.europe.africa.fill")
-                    .font(.caption.weight(.semibold)).padding(.horizontal, 8).frame(minHeight: 40)
-                    .background(Color.foldAccent.opacity(0.10), in: Capsule())
-            }.disabled(engine.isGenerating).accessibilityLabel("Websuche").accessibilityValue(engine.searchMode.rawValue)
+            }
+            Section("Python") {
+                Toggle("Python für KI-Antworten", isOn: $engine.pythonEnabled)
+                    .disabled(engine.isGenerating)
+                Button(action: python) { Label("Python-Konsole", systemImage: "chevron.left.forwardslash.chevron.right") }
+            }
+            Section("iPhone") {
+                Button(action: device) {
+                    Label("Gerätezugriff · " + access.mode.rawValue, systemImage: "iphone")
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: engine.isRemoteMode ? "desktopcomputer" : (engine.searchMode == .offline ? "globe" : "globe.europe.africa.fill"))
+                if !compact { Text(name).lineLimit(1) }
+                if engine.pythonEnabled { Text("Py").font(.caption2.bold()) }
+                if access.mode == .all && !compact { Image(systemName: "lock.open.fill") }
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8).frame(minWidth: 38, minHeight: 40)
+            .background(Color.foldAccent.opacity(0.10), in: Capsule())
         }
+        .accessibilityLabel("Web, Python und Gerätezugriff")
+        .accessibilityValue(name + (engine.pythonEnabled ? ", Python an" : "") + ", " + access.mode.rawValue)
         .alert("Webzugriff aktivieren?", isPresented: $consent) {
             Button("Abbrechen", role: .cancel) {}
-            Button(pending.rawValue + " aktivieren") { engine.searchMode = pending }
-        } message: {
-            Text("Web sendet jede Textfrage, Auto nur bei Schlüsselwörtern wie „heute“ oder „suche“. Der aktuelle Text geht an FreeSerp, auch bei Diktat oder erneutem Generieren. Einzelne HTTPS-Links öffnet die App direkt. Trenne bis zu drei Suchanfragen oder Links mit || für eine gemeinsame Suche. Anhänge gehen nicht an die Suchmaschine. Im PC-Modus verarbeitet dein Computer die Anfrage. Keine vertraulichen Angaben eingeben. Die Auswahl gilt bis zum Umschalten oder Neustart.")
-        }
+            Button(pending.rawValue + " aktivieren") {
+                if !engine.isTemporary && !engine.isRemoteMode && !engine.isGenerating { engine.searchMode = pending }
+            }
+        } message: { Text(permissionText) }
     }
 }
+
 private struct SourceCards: View {
     let records: [ToolExecutionRecord]
     var body: some View {
