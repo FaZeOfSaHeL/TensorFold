@@ -33,7 +33,7 @@ startNotebook(document.getElementById('notebook'),request,window.tfStarter||{})
     digest=base64.b64encode(hashlib.sha256(script.encode('utf8')).digest()).decode()
     csp="default-src 'none'; script-src 'sha256-"+digest+"'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
     html='<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-    html+='<meta http-equiv="Content-Security-Policy" content="'+csp+'"><style>body{margin:0}#notebook{display:block}</style></head>'
+    html+='<meta http-equiv="Content-Security-Policy" content="'+csp+'"><style>html,body{margin:0;background:#0e1014}#notebook{display:block;min-height:100dvh}</style></head>'
     html+='<body><div id="notebook"></div><script type="module">'+script+'</script></body></html>'
     out.write_bytes(html.encode())
 print(out.name,out.stat().st_size)

@@ -45,6 +45,7 @@
             if (error.length < cap) warn(err.decode(bytes, {stream:true}));
             return bytes.length;
           }});
+          send({started:true});
           const result = py.runPython(code);
           py.runPython("import sys as _tf_sys; _tf_sys.stdout.flush(); _tf_sys.stderr.flush();");
           append(out.decode());
@@ -86,7 +87,10 @@
         const source = new Blob(['"use strict";\n',loader,"\n",wasmLoader,
           "\n;((loadPyodide,createPyodideModule)=>(",pythonWorker.toString(),")())(dt,_createPyodideModule);"]);
         worker = new Worker(url(source));
-        worker.onmessage = e => done(e.data);
+        worker.onmessage = e => {
+          if (e.data?.started === true) parent.postMessage({started:true},"*");
+          else done(e.data);
+        };
         worker.onerror = e => {
           e.preventDefault();
           done({output:"", error:e.message || "Python konnte nicht starten."});
@@ -126,7 +130,14 @@
       else window.pythonBoxResult = result;
     };
     const receive = event => {
-      if (event.source === frame.contentWindow) finish(event.data || {});
+      if (event.source !== frame.contentWindow) return;
+      if (event.data?.started === true) {
+        const handler = window.webkit?.messageHandlers?.pythonResult;
+        if (handler) handler.postMessage({started:true});
+        else window.pythonBoxStarted = true;
+        return;
+      }
+      finish(event.data || {});
     };
     addEventListener("message", receive);
     frame.onload = () => {

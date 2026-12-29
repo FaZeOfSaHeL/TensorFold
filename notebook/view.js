@@ -17,6 +17,7 @@ function startNotebook(mount,host,options={}){
   let timer,active='home',lastView='home',data=[],prefs={saved:[]},status='',name='',term='',limit=48,table=false,focus=null,filter='all',project='',compare=[],graphDoc,runId=0
   let captureDraft=null,ink=null,seed=options.seed||''
   const pages={home:'Übersicht',find:'Suche',project:'Projekte',task:'Aufgaben',day:'Planung',person:'Personen',check:'Zu prüfen',source:'Quellen',output:'Ergebnisse',graph:'Graph',dev:'Entwicklung',finance:'Finanzen',map:'Karte',weekly:'Wochenprüfung',capture:'Erfassen',reading:'Notiz',diff:'Vergleichen',confirm:'Vorschau',slides:'Präsentation'}
+  const confidenceNames={confirmed:'Bestätigt',mixed:'Gemischt',impression:'Eindruck',unconfirmed:'Unbestätigt'}
   const statusNames={active:'Aktiv',partial:'In Arbeit',unconfirmed:'Offen',archived:'Archiviert'}
   const date=d=>new Date(d).toLocaleDateString('de-DE',{day:'2-digit',month:'short',year:'numeric'})
   const localToday=c.day(),oneDay=86400000
@@ -101,7 +102,7 @@ function startNotebook(mount,host,options={}){
     const b=button(el('div','caps',c.labels[d.type]||d.type),()=>read(d),'card')
     b.append(el('h3','',d.title),el('div','snippet',snippet(d)))
     if(d.type==='project')b.append(progress(d))
-    b.append(row(tag(statusNames[d.status]||d.status,d.status==='active'?'ok':''),tag(d.confidence,d.confidence==='confirmed'?'ok':'gold'),d.truncated?tag('Auszug','gold'):null))
+    b.append(row(tag(statusNames[d.status]||d.status,d.status==='active'?'ok':''),tag(confidenceNames[d.confidence]||d.confidence,d.confidence==='confirmed'?'ok':'gold'),d.truncated?tag('Auszug','gold'):null))
     return b
   }
   function renderList(target,items,cap=limit){
@@ -110,7 +111,7 @@ function startNotebook(mount,host,options={}){
       if(!items.length){target.append(blank('Keine passenden Einträge.'));return}
       if(table){
         const body=el('tbody')
-        for(const d of items.slice(0,cap))body.append(el('tr','',el('td','',button(d.title,()=>read(d),'quiet')),el('td','',c.labels[d.type]||d.type),el('td','',d.status),el('td','',d.confidence),el('td','',d.fields.updated||'–'),el('td','',date(d.mtime)),el('td','',String(d.open.length))))
+        for(const d of items.slice(0,cap))body.append(el('tr','',el('td','',button(d.title,()=>read(d),'quiet')),el('td','',c.labels[d.type]||d.type),el('td','',statusNames[d.status]||d.status),el('td','',confidenceNames[d.confidence]||d.confidence),el('td','',d.fields.updated||'–'),el('td','',date(d.mtime)),el('td','',String(d.open.length))))
         target.append(el('div','scroll',el('table','',el('thead','',el('tr','',...['Notiz','Typ','Status','Beleglage','Stand','Geändert','Offen'].map(s=>el('th','',s)))),body)))
       }else target.append(el('div','grid',...items.slice(0,cap).map(card)))
       if(items.length>cap)target.append(button('Mehr anzeigen · '+(items.length-cap),()=>{cap+=48;draw()}))
@@ -207,7 +208,7 @@ function startNotebook(mount,host,options={}){
       suggested.replaceChildren(...(matches.length?matches.map(line):[sub('Keine weiteren Belege mit ausreichender Übereinstimmung.')]))
     }
     body.append(spread(button('‹ Zurück',back,'flat'),button('In Obsidian öffnen',()=>host('open',{path:d.path}),'quiet')),sub(d.path+' · '+date(d.mtime)),
-      row(tag(c.labels[d.type]||d.type),tag(d.confidence,d.confidence==='confirmed'?'ok':'gold'),tag(d.status),d.truncated?tag('Gekürzte Ansicht','gold'):null),
+      row(tag(c.labels[d.type]||d.type),tag(confidenceNames[d.confidence]||d.confidence,d.confidence==='confirmed'?'ok':'gold'),tag(statusNames[d.status]||d.status),d.truncated?tag('Gekürzte Ansicht','gold'):null),
       pane(excerpt,row(primary('Im Chat besprechen',()=>askAI(selectedText(),'Erkläre die ausgewählte Stelle, belege deine Aussagen und benenne offene Fragen.',d.title)),
         button('Vergleichen',compareNow),button('Als Folien',()=>slides(d))),sub('Markiere einen Abschnitt für den Chat oder übernimm den angezeigten Text.')),
       details('Eigenschaften',pre(JSON.stringify(d.fields,null,2))),
@@ -225,7 +226,7 @@ function startNotebook(mount,host,options={}){
     const draw=()=>{
       const rows=sets.map(s=>data.find(x=>x.path===s.value))
       compare=rows.map(d=>d.path)
-      box.replaceChildren(...rows.map(d=>pane(el('h3','',d.title),sub(d.path),row(tag(d.status),tag(d.confidence,'gold')),sub('Stand '+(d.fields.updated||date(d.mtime))),pre(d.body),button('Quelle öffnen',()=>read(d)))))
+      box.replaceChildren(...rows.map(d=>pane(el('h3','',d.title),sub(d.path),row(tag(statusNames[d.status]||d.status),tag(confidenceNames[d.confidence]||d.confidence,'gold')),sub('Stand '+(d.fields.updated||date(d.mtime))),pre(d.body),button('Quelle öffnen',()=>read(d)))))
     }
     for(let i=0;i<2;i++){
       const s=choose(list,data.some(d=>d.path===compare[i])?compare[i]:list[i][0])

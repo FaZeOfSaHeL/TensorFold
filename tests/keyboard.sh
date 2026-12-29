@@ -69,7 +69,7 @@ xcrun simctl install "$device" "$app"
 docs="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 xcrun simctl launch "$device" "$bundle" -AppleLanguages '(de)' -AppleLocale de_DE
 for stage in single multi dismissed PYTHON RESULT; do
-    for ((attempt=0;attempt<110;attempt++)); do
+    for ((attempt=0;attempt<270;attempt++)); do
         if grep -q "^KEYBOARD $stage " "$docs/probe.log" 2>/dev/null; then break; fi
         sleep 0.5
     done

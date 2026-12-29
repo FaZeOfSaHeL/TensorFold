@@ -41,7 +41,7 @@ struct PythonConsoleView: View {
                 HStack {
                     if runner.busy {
                         ProgressView().controlSize(.small)
-                        Text("Python läuft …")
+                        Text(runner.executing ? "Python läuft …" : "Python startet …")
                         Spacer()
                         Button("Stoppen", role: .destructive) { runner.stop() }
                     } else {
@@ -55,7 +55,7 @@ struct PythonConsoleView: View {
             } header: {
                 Text("Python 3 · Lokal")
             } footer: {
-                Text("Jeder Lauf startet neu. Standardbibliothek, kein Netzwerk oder direkter Gerätezugriff. Zeitlimit 25 Sekunden. Mit print() gibst du Ergebnisse aus.")
+                Text("Jeder Lauf startet neu. Standardbibliothek, kein Netzwerk oder direkter Gerätezugriff. Nach dem Start hat dein Programm 25 Sekunden. Mit print() gibst du Ergebnisse aus.")
             }
             if !validation.isEmpty {
                 Section { Text(validation).foregroundStyle(.orange) }

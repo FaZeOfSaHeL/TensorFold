@@ -130,7 +130,7 @@ private struct KeyboardProbe: View {
             focused = false
             await measurements.capture("dismissed", visible: false)
             python.run("from statistics import mean\nprint('Ergebnis', mean([12,18,24]))\n6*7")
-            for _ in 0..<290 {
+            for _ in 0..<1260 {
                 if !python.busy { break }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }

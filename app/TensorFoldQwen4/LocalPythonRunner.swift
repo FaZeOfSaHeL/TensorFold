@@ -4,6 +4,7 @@ import WebKit
 /// Isolated, one-shot interpreter. Only the main document can submit text to the UI.
 @MainActor
 final class LocalPythonRunner: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
+    @Published private(set) var executing = false
     @Published private(set) var busy = false
     @Published private(set) var output = ""
     @Published private(set) var problem = ""
@@ -49,10 +50,16 @@ final class LocalPythonRunner: NSObject, ObservableObject, WKNavigationDelegate,
             web.configuration.userContentController.add(list)
             web.loadFileURL(resource, allowingReadAccessTo: resource)
         }
+        limit(web, executing: false)
+    }
+
+    private func limit(_ web: WKWebView, executing isRunning: Bool) {
+        timeout?.cancel()
+        executing = isRunning
         timeout = Task { @MainActor [weak self, weak web] in
-            try? await Task.sleep(for: .seconds(25))
+            try? await Task.sleep(for: .seconds(isRunning ? 25 : 90))
             guard !Task.isCancelled, let web, let self, self.browser === web else { return }
-            self.finish("Zeitlimit von 25 Sekunden erreicht. Kürze das Programm und versuche es erneut.")
+            self.finish(isRunning ? "Zeitlimit von 25 Sekunden erreicht. Kürze das Programm und versuche es erneut." : "Der Python-Start hat länger als 90 Sekunden gedauert. Versuche es erneut.")
         }
     }
 
@@ -70,6 +77,7 @@ final class LocalPythonRunner: NSObject, ObservableObject, WKNavigationDelegate,
         output = String(result.prefix(40000))
         problem = String(message.prefix(4000))
         busy = false
+        executing = false
     }
 
     func stop() { if busy { finish("Abgebrochen.") } }
@@ -98,8 +106,12 @@ final class LocalPythonRunner: NSObject, ObservableObject, WKNavigationDelegate,
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let page = browser, message.webView === page, message.frameInfo.isMainFrame,
-              message.name == "pythonResult", let value = message.body as? [String: Any],
-              let text = value["output"] as? String, let error = value["error"] as? String else { return }
+              message.name == "pythonResult", let value = message.body as? [String: Any] else { return }
+        if value["started"] as? Bool == true {
+            if !executing { limit(page, executing: true) }
+            return
+        }
+        guard let text = value["output"] as? String, let error = value["error"] as? String else { return }
         finish(error, result: text)
     }
 
