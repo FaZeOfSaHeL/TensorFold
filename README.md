@@ -1,12 +1,30 @@
-# TensorFold 1.0.2 · Build 28
+# TensorFold 1.1.0 · Build 29
 
-[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/1793665edb305a03c495d1b610b73386d4460a6c/TensorFold-1.0.2-Build28-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52458489331)
+[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/e5b7a2287069cfdd907b8c00cc700319420c47a9/TensorFold-1.1.0-Build29-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52651170491)
 
-SHA-256 `7a5bd77c761c64ff5086fd655b531a99bda09eab968a603883d91322e5aa8516`
+SHA-256 `29238869cc28c0a7eb10d4caa5d8e7cf851fbe993c232966d668ba8b1a110026`
 
 Die IPA ist unsigniert. Wenn du bereits TensorFold installiert hast, sichere vor dem Update die wichtigen Chats und behalte in ESign die bisherige App-ID und Signieridentität bei. Vermeide eine Deinstallation, damit die lokalen Daten erhalten bleiben können. Für Widgets und Kurzbefehle müssen Signatur und Berechtigungen passen.
 
 Testversion für iOS ab 18.0. Dieser Zweig enthält den aus dem Build von 0.7.0 wiederhergestellten Swift-Quellcode. Die native Engine wird als geprüfte externe Bibliothek v0.4.0 eingebunden.
+
+## iPhone Live
+
+Öffne in einem normalen lokalen Chat das Menü „…“ und dann „iPhone Live“. Alternativ öffnet /live den Planer. Du findest ihn auch unter Gerätezugriff. Aktiviere dort die lokalen Werkzeuge und wähle „Nachfragen“. Dein iPhone fragt bei Bedarf nach weiteren Berechtigungen.
+
+**Erster Versuch ohne Modell**
+
+1. Tippe auf die Vorlage „Webseite live durchsuchen“ und auf „Schritte prüfen“.
+2. Lies den Plan. „Webseite aufrufen“ öffnet die angezeigte Adresse im Internet. Die Webansicht verwendet einen eigenen, flüchtigen Datenspeicher. Ein Wechsel zu anderen Domains in dieser Ansicht ist gesperrt.
+3. Mit der Option zum automatischen Fortfahren sucht und scrollt TensorFold auf der Seite. Stopp beendet die nächsten Aktionen.
+
+**Eigene Aufträge**
+
+Mit „Mit KI planen“ erstellt das lokale Textmodell einen Vorschlag für bis zu acht Schritte. Es erhält für diesen Plan nur deinen Auftrag, den Zeitpunkt und die Liste der möglichen Aktionen. Prüfe den Vorschlag. Für iOS-Übergaben, Internetzugriffe und Änderungen bestätigst du den jeweiligen Schritt. Eine Webaktion verbindet sich nach deiner Freigabe auch dann mit dem Internet, wenn der Chat selbst offline ist.
+
+Du kannst Aktionen auch als einzelne Zeilen eingeben. „Termin Treffen“ öffnet den Kalendereditor. „Route Berlin Hauptbahnhof“ übergibt das Ziel an Karten. Bei Nachrichten und E-Mails wählst du Empfänger und Versand im iOS-Dialog.
+
+„Kurzbefehl Feierabend“ übergibt den Namen an Apples App Kurzbefehle. Ersetze „Feierabend“ durch den exakten Namen eines vorhandenen [eigenen Kurzbefehls](https://support.apple.com/de-de/guide/shortcuts/apd84c576f8c/ios). Nach einem App-Wechsel kommst du selbst zurück. TensorFold kann weder die Bildschirme anderer Apps sehen noch ihre Tasten bedienen. Bereits gestartete Kurzbefehle können selbstständig weiterlaufen.
 
 ## Was ich kann
 

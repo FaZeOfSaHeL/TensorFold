@@ -1,42 +1,193 @@
-name: Transfer reviewed iOS artifact
+name: TensorFold IPA
 on:
   push:
     branches:
       - test/tensorfold-0.7.1
-permissions: {}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  publish:
-    if: github.repository == 'FaZeOfSaHeL/TensorFold' && github.ref == 'refs/heads/test/tensorfold-0.7.1' && github.event.head_commit.message == 'Transfer only validated iOS artifact 29 on test branch'
+  history-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: write
-      actions: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-          lfs: false
-      - name: Confirm exact run, archive, IPA and target
-        env:
-          GH_TOKEN: ${{ github.token }}
+          persist-credentials: false
+      - name: Run standalone Swift tests
+        run: bash tests/run.sh
+
+  keyboard:
+    runs-on: macos-15-intel
+    timeout-minutes: 27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check chat controls above the iOS software keyboard
+        shell: bash
+        run: bash tests/keyboard.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: Keyboard-layout
+          path: ${{ runner.temp }}/keyboard-results
+          if-no-files-found: warn
+          retention-days: 7
+
+  build:
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Test chat persistence and context
+        shell: bash
+        run: bash tests/run.sh
+
+      - name: Test Obsidian retrieval, folder permissions and web search
+        id: vault
+        if: "!cancelled()"
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = "FaZeOfSaHeL/TensorFold"
-          test "$GITHUB_REF" = 'refs/heads/test/tensorfold-0.7.1'
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(gh api repos/FaZeOfSaHeL/TensorFold/actions/jobs/162936524483 --jq '.conclusion + " " + .name + " " + (.run_id|tostring) + " " + .head_sha')" = "success build 52651170491 829b251010f2bb84ca098014f3f9cddd5185574e"
-          test "$(gh api repos/FaZeOfSaHeL/TensorFold/actions/artifacts/18199653720 --jq '.workflow_run.id')" = "52651170491"
-          gh api repos/FaZeOfSaHeL/TensorFold/actions/artifacts/18199653720/zip > "$RUNNER_TEMP/approved.zip"
-          echo "5f6028a4d6653cfc32f7ac90eea748096869c7045ac0c45ef18e72cacc05859f  $RUNNER_TEMP/approved.zip" | sha256sum --check
-          test "$(unzip -Z1 "$RUNNER_TEMP/approved.zip")" = 'TensorFoldQwen4-unsigned.ipa'
-          unzip -p "$RUNNER_TEMP/approved.zip" TensorFoldQwen4-unsigned.ipa > 'TensorFold-1.1.0-Build29-ESign.ipa'
-          echo "29238869cc28c0a7eb10d4caa5d8e7cf851fbe993c232966d668ba8b1a110026  TensorFold-1.1.0-Build29-ESign.ipa" | sha256sum --check
-          unzip -tq 'TensorFold-1.1.0-Build29-ESign.ipa'
-          printf '%s\n' '{"version":"1.1.0","build":29,"filename":"TensorFold-1.1.0-Build29-ESign.ipa","sha256":"29238869cc28c0a7eb10d4caa5d8e7cf851fbe993c232966d668ba8b1a110026","source":"829b251010f2bb84ca098014f3f9cddd5185574e","workflow":52651170491}' > version.json
-          git add -- 'TensorFold-1.1.0-Build29-ESign.ipa' version.json
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish verified TensorFold 1.1.0 (29) for ESign [skip ci]'
-          git push origin 'HEAD:refs/heads/test/tensorfold-0.7.1'
-          echo "TRANSFERRED=$(git rev-parse HEAD)"
+          exec > >(tee "$RUNNER_TEMP/obsidian-test.log") 2>&1
+          python3 scripts/pack_memory.py Memory.vec
+          echo "ed1174e86a648af6125d2de54b8b665c9d25f934d72bf0968ea9d2d8864fcb32  scripts/OpenThesaurus.txt" | shasum -a 256 -c -
+          cp scripts/OpenThesaurus.txt .
+          python3 scripts/pack_notebook.py Notebook.html
+          cp notebook/Dashboard.base .
+          sed -n '/^\/\/ MARK: Online lookup/,$p' app/TensorFoldQwen4/ToolRuntime.swift > Search.swift
+          { echo 'import Foundation'; sed -n '/^struct DeviceFolder:/,/^}/p' app/TensorFoldQwen4/DeviceAccess.swift; } > DeviceFolder.swift
+          cat > Test.swift <<'END_TEST'
+          import Foundation
+          @main struct Tests {
+           static func main() async throws {
+              try runWebModeTests()
+              try runFolderTests()
+              try await runObsidianTests()
+              try await runMemoryTests()
+              try runNotebookTests()
+              precondition(!SearchMode.offline.wants("Wetter heute"))
+              precondition(SearchMode.auto.wants("Aktuelle Angebote"))
+              precondition(!SearchMode.auto.wants("Erkläre die Addition"))
+              precondition(SearchMode.web.wants("Hamburg"))
+              precondition((try? FoldSearch.requestURL("a@example.com")) == nil)
+              precondition(FoldSearch.address("https://127.0.0.1/admin") == nil)
+              let sample = #"{ "results": [{"url":"https://example.org/a","title":"Test","snippet":"Ein <b>Test</b>"},{"url":"https://example.org/b","snippet":"doppelt"},{"url":"file:///bad","snippet":"test"}]}"#
+              let rows = try FoldSearch.parse(Data(sample.utf8))
+              precondition(rows.count == 1 && rows[0].snippet == "Ein Test")
+              let group = try FoldSearch.parts("Frage || https://example.org")
+              precondition(group.count == 2)
+              precondition((try? FoldSearch.parts("Frage || sk-abcdefghijk")) == nil)
+              precondition((try? FoldSearch.parts("a || b || c || d")) == nil)
+              print("SEARCH_TESTS_OK")
+           }
+          }
+          END_TEST
+          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors Search.swift tests/SearchModeTests.swift DeviceFolder.swift tests/DeviceFolderTests.swift app/TensorFoldQwen4/{AssistantState,SemanticMemory,DeepResearch,WikiMaintenance,ObsidianVault,NotebookFiles}.swift tests/{MemoryTests,ObsidianVaultTests,NotebookTests}.swift Test.swift -o SearchTests
+          ./SearchTests
+          { echo 'import Foundation'; sed -n '/^enum StaticSnippet {/,/^}/p' app/TensorFoldQwen4/CodePreview.swift; } > Preview.swift
+          cat >> Preview.swift <<'END_PREVIEW'
+          let page = StaticSnippet.document(for: "<div onclick='bad()'>ok</div><script>bad()</script><img src='https://invalid.invalid'>", kind: .html)!
+          precondition(!page.contains("bad()") && !page.contains("invalid.invalid") && page.contains("sandbox="))
+          precondition(StaticSnippet.document(for: "@import 'bad';", kind: .css) == nil)
+          print("PREVIEW_TESTS_OK")
+          END_PREVIEW
+          xcrun --sdk macosx swift -sdk "$(xcrun --sdk macosx --show-sdk-path)" Preview.swift
+          bash pc/test-trust.sh
+
+      - name: Collect failed synthetic note tests
+        if: failure() && steps.vault.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Obsidian-tests
+          path: ${{ runner.temp }}/obsidian-test.log
+          retention-days: 1
+
+      - name: Verify pinned llama.cpp and generate text from a small GGUF
+        if: "!cancelled()"
+        run: |
+          bash scripts/fetch_gguf.sh
+          bash tests/gguf.sh
+
+      - name: Fetch TensorFold engine and compile for iPhone
+        if: "!cancelled()"
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          bash scripts/fetch_ios_lib.sh v0.4.0
+          echo "16c532b8c0d28a32e47a487a3c5ae67369f3569218527376820fc7af87011a22  build/ios-lib/libtensorfold_qwen4_ios.a" | shasum -a 256 -c -
+          lipo build/ios-lib/libtensorfold_qwen4_ios.a -verify_arch arm64
+          xcodebuild -project app/TensorFoldQwen4.xcodeproj \
+            -scheme TensorFoldQwen4 -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Derived" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" build
+          mkdir Payload
+          app=Payload/TensorFoldQwen4.app
+          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/TensorFoldQwen4.app" "$app"
+          lib=build-apple/llama.xcframework/ios-arm64/llama.framework
+          mkdir -p "$app/Frameworks/llama.framework"
+          cp "$lib/llama" "$lib/Info.plist" "$app/Frameworks/llama.framework/"
+          cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
+          python3 scripts/pack_python.py "$app/PythonBox.html"
+          test -s "$app/PythonBox.html"
+          cp Memory.vec scripts/Memory-LICENSE.txt OpenThesaurus.txt Notebook.html Dashboard.base "$app/"
+          cp notebook/NOTICE.md "$app/Notebook-NOTICE.md"
+          test -s "$app/Memory.vec"
+          binary="$app/Frameworks/llama.framework/llama"
+          chmod 755 "$binary"
+          if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
+          lipo "$binary" -verify_arch arm64
+          otool -L "$app/TensorFoldQwen4" | grep -F '@rpath/llama.framework/llama'
+          ext="$app/PlugIns/TensorFoldWidgets.appex"
+          test -x "$ext/TensorFoldWidgets"
+          lipo "$ext/TensorFoldWidgets" -verify_arch arm64
+          plutil -lint "$app/Info.plist" "$ext/Info.plist"
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 29
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.1.0
+          # Sign a throwaway copy in dependency order. The IPA remains unsigned.
+          trial="$RUNNER_TEMP/SignTest.app"
+          ditto "$app" "$trial"
+          codesign -f -s - --timestamp=none "$trial/Frameworks/llama.framework"
+          codesign -f -s - --timestamp=none "$trial/PlugIns/TensorFoldWidgets.appex"
+          codesign -f -s - --timestamp=none "$trial"
+          codesign --verify --deep --strict --verbose=2 "$trial"
+          echo "NESTED_CODESIGN_TESTS_OK"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.1.0"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "29"
+          test -s "$app/Assets.car"
+          plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
+          exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+          test -x "$app/$exe"
+          lipo "$app/$exe" -verify_arch arm64
+          ditto -c -k --norsrc --keepParent Payload TensorFoldQwen4-unsigned.ipa
+          unzip -tq TensorFoldQwen4-unsigned.ipa
+          unzip -Z1 TensorFoldQwen4-unsigned.ipa | grep -Fx "$app/$exe"
+          checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
+          echo "$checksum"
+          {
+            echo '### TensorFold 1.1.0 (29) · SHA-256'
+            echo
+            printf '    %s\n' "$checksum"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: TensorFold-ESign
+          path: TensorFoldQwen4-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
