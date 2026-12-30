@@ -1,198 +1,42 @@
-name: TensorFold IPA
+name: Transfer reviewed iOS artifact
 on:
   push:
     branches:
       - test/tensorfold-0.7.1
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
+permissions: {}
 jobs:
-  compatibility:
-    runs-on: macos-15-intel
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 20
+  publish:
+    if: github.repository == 'FaZeOfSaHeL/TensorFold' && github.ref == 'refs/heads/test/tensorfold-0.7.1' && github.event.head_commit.message == 'Transfer only validated iOS artifact 30 on test branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          persist-credentials: false
-
-      - name: Fetch TensorFold engine and compile for iPhone
-        if: "!cancelled()"
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          lfs: false
+      - name: Confirm exact run, archive, IPA and target
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -version
-          python3 scripts/pack_memory.py Memory.vec
-          cp scripts/OpenThesaurus.txt .
-          python3 scripts/pack_notebook.py Notebook.html
-          cp notebook/Dashboard.base .
-          bash scripts/fetch_gguf.sh
-          bash scripts/fetch_ios_lib.sh v0.4.0
-          echo "16c532b8c0d28a32e47a487a3c5ae67369f3569218527376820fc7af87011a22  build/ios-lib/libtensorfold_qwen4_ios.a" | shasum -a 256 -c -
-          lipo build/ios-lib/libtensorfold_qwen4_ios.a -verify_arch arm64
-          xcodebuild -project app/TensorFoldQwen4.xcodeproj \
-            -scheme TensorFoldQwen4 -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/Derived" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" build -quiet
-          mkdir Payload
-          app=Payload/TensorFoldQwen4.app
-          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/TensorFoldQwen4.app" "$app"
-          lib=build-apple/llama.xcframework/ios-arm64/llama.framework
-          mkdir -p "$app/Frameworks/llama.framework"
-          cp "$lib/llama" "$lib/Info.plist" "$app/Frameworks/llama.framework/"
-          cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
-          python3 scripts/pack_python.py "$app/PythonBox.html"
-          test -s "$app/PythonBox.html"
-          cp Memory.vec scripts/Memory-LICENSE.txt OpenThesaurus.txt Notebook.html Dashboard.base "$app/"
-          cp notebook/NOTICE.md "$app/Notebook-NOTICE.md"
-          test -s "$app/Memory.vec"
-          binary="$app/Frameworks/llama.framework/llama"
-          chmod 755 "$binary"
-          if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
-          lipo "$binary" -verify_arch arm64
-          otool -L "$app/TensorFoldQwen4" | grep -F '@rpath/llama.framework/llama'
-          ext="$app/PlugIns/TensorFoldWidgets.appex"
-          test -x "$ext/TensorFoldWidgets"
-          lipo "$ext/TensorFoldWidgets" -verify_arch arm64
-          plutil -lint "$app/Info.plist" "$ext/Info.plist"
-          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
-          test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
-          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 30
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.2.0
-          cast="$app/PlugIns/FoldBroadcast.appex"
-          test -x "$cast/FoldBroadcast"
-          lipo "$cast/FoldBroadcast" -verify_arch arm64
-          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$cast/Info.plist")" = com.apple.broadcast-services-upload
-          test "$(plutil -extract CFBundleVersion raw "$cast/Info.plist")" = 30
-          otool -L "$cast/FoldBroadcast" | grep -F 'ReplayKit.framework'
-          # Sign a throwaway copy in dependency order. The IPA remains unsigned.
-          trial="$RUNNER_TEMP/SignTest.app"
-          ditto "$app" "$trial"
-          codesign -f -s - --timestamp=none "$trial/Frameworks/llama.framework"
-          codesign -f -s - --timestamp=none "$trial/PlugIns/TensorFoldWidgets.appex"
-          codesign -f -s - --timestamp=none "$trial/PlugIns/FoldBroadcast.appex"
-          codesign -f -s - --timestamp=none "$trial"
-          codesign --verify --deep --strict --verbose=2 "$trial"
-          echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.2.0"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "30"
-          test -s "$app/Assets.car"
-          plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
-          exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
-          test -x "$app/$exe"
-          lipo "$app/$exe" -verify_arch arm64
-          ditto -c -k --norsrc --keepParent Payload TensorFoldQwen4-unsigned.ipa
-          unzip -tq TensorFoldQwen4-unsigned.ipa
-          unzip -Z1 TensorFoldQwen4-unsigned.ipa | grep -Fx "$app/$exe"
-          checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
-          echo "$checksum"
-          {
-            echo '### TensorFold 1.2.0 (30) · SHA-256'
-            echo
-            printf '    %s\n' "$checksum"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: TensorFold-ESign-compatibility
-          path: TensorFoldQwen4-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 7
-  build:
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Fetch TensorFold engine and compile for iPhone
-        if: "!cancelled()"
-        shell: bash
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          python3 scripts/pack_memory.py Memory.vec
-          cp scripts/OpenThesaurus.txt .
-          python3 scripts/pack_notebook.py Notebook.html
-          cp notebook/Dashboard.base .
-          bash scripts/fetch_gguf.sh
-          bash scripts/fetch_ios_lib.sh v0.4.0
-          echo "16c532b8c0d28a32e47a487a3c5ae67369f3569218527376820fc7af87011a22  build/ios-lib/libtensorfold_qwen4_ios.a" | shasum -a 256 -c -
-          lipo build/ios-lib/libtensorfold_qwen4_ios.a -verify_arch arm64
-          xcodebuild -project app/TensorFoldQwen4.xcodeproj \
-            -scheme TensorFoldQwen4 -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/Derived" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" build -quiet
-          mkdir Payload
-          app=Payload/TensorFoldQwen4.app
-          ditto "$RUNNER_TEMP/Derived/Build/Products/Release-iphoneos/TensorFoldQwen4.app" "$app"
-          lib=build-apple/llama.xcframework/ios-arm64/llama.framework
-          mkdir -p "$app/Frameworks/llama.framework"
-          cp "$lib/llama" "$lib/Info.plist" "$app/Frameworks/llama.framework/"
-          cp app/TensorFoldQwen4/llama-LICENSE.txt "$app/"
-          python3 scripts/pack_python.py "$app/PythonBox.html"
-          test -s "$app/PythonBox.html"
-          cp Memory.vec scripts/Memory-LICENSE.txt OpenThesaurus.txt Notebook.html Dashboard.base "$app/"
-          cp notebook/NOTICE.md "$app/Notebook-NOTICE.md"
-          test -s "$app/Memory.vec"
-          binary="$app/Frameworks/llama.framework/llama"
-          chmod 755 "$binary"
-          if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
-          lipo "$binary" -verify_arch arm64
-          otool -L "$app/TensorFoldQwen4" | grep -F '@rpath/llama.framework/llama'
-          ext="$app/PlugIns/TensorFoldWidgets.appex"
-          test -x "$ext/TensorFoldWidgets"
-          lipo "$ext/TensorFoldWidgets" -verify_arch arm64
-          plutil -lint "$app/Info.plist" "$ext/Info.plist"
-          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
-          test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
-          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 30
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.2.0
-          cast="$app/PlugIns/FoldBroadcast.appex"
-          test -x "$cast/FoldBroadcast"
-          lipo "$cast/FoldBroadcast" -verify_arch arm64
-          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$cast/Info.plist")" = com.apple.broadcast-services-upload
-          test "$(plutil -extract CFBundleVersion raw "$cast/Info.plist")" = 30
-          otool -L "$app/TensorFoldQwen4" | grep -F 'ScreenCaptureKit.framework'
-          otool -L "$cast/FoldBroadcast" | grep -F 'ReplayKit.framework'
-          # Sign a throwaway copy in dependency order. The IPA remains unsigned.
-          trial="$RUNNER_TEMP/SignTest.app"
-          ditto "$app" "$trial"
-          codesign -f -s - --timestamp=none "$trial/Frameworks/llama.framework"
-          codesign -f -s - --timestamp=none "$trial/PlugIns/TensorFoldWidgets.appex"
-          codesign -f -s - --timestamp=none "$trial/PlugIns/FoldBroadcast.appex"
-          codesign -f -s - --timestamp=none "$trial"
-          codesign --verify --deep --strict --verbose=2 "$trial"
-          echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.2.0"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "30"
-          test -s "$app/Assets.car"
-          plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
-          exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
-          test -x "$app/$exe"
-          lipo "$app/$exe" -verify_arch arm64
-          ditto -c -k --norsrc --keepParent Payload TensorFoldQwen4-unsigned.ipa
-          unzip -tq TensorFoldQwen4-unsigned.ipa
-          unzip -Z1 TensorFoldQwen4-unsigned.ipa | grep -Fx "$app/$exe"
-          checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
-          echo "$checksum"
-          {
-            echo '### TensorFold 1.2.0 (30) · SHA-256'
-            echo
-            printf '    %s\n' "$checksum"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: TensorFold-ESign
-          path: TensorFoldQwen4-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 7
+          test "$GITHUB_REPOSITORY" = "FaZeOfSaHeL/TensorFold"
+          test "$GITHUB_REF" = 'refs/heads/test/tensorfold-0.7.1'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api repos/FaZeOfSaHeL/TensorFold/actions/jobs/162955274389 --jq '.conclusion + " " + .name + " " + (.run_id|tostring) + " " + .head_sha')" = "success compatibility 52656853902 a3bf247f94d25bebdd9b94287cd83b024b5e427f"
+          test "$(gh api repos/FaZeOfSaHeL/TensorFold/actions/artifacts/18201058793 --jq '.workflow_run.id')" = "52656853902"
+          gh api repos/FaZeOfSaHeL/TensorFold/actions/artifacts/18201058793/zip > "$RUNNER_TEMP/approved.zip"
+          echo "cec5d7dd22b0831bfd0f0825406015e7506b5cd1423983e22533ad1fcd5770ce  $RUNNER_TEMP/approved.zip" | sha256sum --check
+          test "$(unzip -Z1 "$RUNNER_TEMP/approved.zip")" = 'TensorFoldQwen4-unsigned.ipa'
+          unzip -p "$RUNNER_TEMP/approved.zip" TensorFoldQwen4-unsigned.ipa > 'TensorFold-1.2.0-Build30-ESign.ipa'
+          echo "ffaf4ffb12a8eb075dc648e724c3a79b68386d7d5b4d5aa4752fb942dcb84baf  TensorFold-1.2.0-Build30-ESign.ipa" | sha256sum --check
+          unzip -tq 'TensorFold-1.2.0-Build30-ESign.ipa'
+          printf '%s\n' '{"version":"1.2.0","build":30,"filename":"TensorFold-1.2.0-Build30-ESign.ipa","sha256":"ffaf4ffb12a8eb075dc648e724c3a79b68386d7d5b4d5aa4752fb942dcb84baf","source":"a3bf247f94d25bebdd9b94287cd83b024b5e427f","workflow":52656853902}' > version.json
+          git add -- 'TensorFold-1.2.0-Build30-ESign.ipa' version.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish verified TensorFold 1.2.0 (30) for ESign [skip ci]'
+          git push origin 'HEAD:refs/heads/test/tensorfold-0.7.1'
+          echo "TRANSFERRED=$(git rev-parse HEAD)"
