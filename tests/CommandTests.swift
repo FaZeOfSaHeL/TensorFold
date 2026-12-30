@@ -3,7 +3,7 @@ import Foundation
 func runCommandTests() {
     precondition(ChatCommand.parse("/live Licht an")?.argument == "Licht an")
     for kind in LiveInstruction.Kind.allCases {
-        let start = kind.onPage ? "Web https://example.org\n" : ""
+        let start = kind == .prüfe ? "Kurzbefehl Arbeit\n" : kind.onPage ? "Web https://example.org\n" : ""
         let plan = try! LiveInstruction.parse(start + kind.example)
         precondition(plan.last?.kind == kind)
         precondition((try? LiveInstruction.parse(plan.map(\.line).joined(separator:"\n"))) == plan)
@@ -20,6 +20,26 @@ func runCommandTests() {
     precondition(parts.host == "run-shortcut" && parts.queryItems?.count == 3)
     precondition(parts.queryItems?.last?.value == "+1 & =x")
     precondition(LiveInstruction.date("2027-01-15 14:30") != nil)
+    let callback = LiveCallback()
+    let x = URLComponents(url:callback.url(for:shortcut)!,resolvingAgainstBaseURL:false)!
+    precondition(x.host == "x-callback-url" && x.path == "/run-shortcut")
+    precondition(x.queryItems!.first { $0.name == "text" }!.value == "+1 & =x")
+    let ok = x.queryItems!.first { $0.name == "x-success" }!.value!
+    let reply = URL(string:ok+"?result=Fertig%20%2B1")!
+    precondition(callback.read(reply) == .ok("Fertig +1"))
+    precondition(LiveCallback().read(reply) == nil)
+    precondition(callback.read(reply,now:Date().addingTimeInterval(620)) == nil)
+    precondition(callback.read(URL(string:ok+"?result=1&result=2")!) == nil)
+    for (state,response) in [("cancel",LiveCallback.Reply.cancel),("error",.failed(""))] {
+        precondition(callback.read(URL(string:x.queryItems!.first { $0.name == "x-"+state }!.value!)!) == response)
+    }
+    for bad in ["Helligkeit 0","Warte 31","Prüfe ok","Akku abc","Warte -2"] {
+        precondition((try? LiveInstruction.parse(bad)) == nil)
+    }
+    let routine = try! LiveRoutine(name:"Reise",commands: LiveRoutine.suggest(["Kalender","Karten","Kalender","Fremd"]))
+    precondition(routine.commands == "Termin Treffen\nRoute Ziel eintragen")
+    precondition(try! LiveInstruction.parse("Akku\nPrüfe %").count == 2)
+    print("LIVE_CALLBACKS_ROUTINES_OK")
     print("LIVE_PLAN_OK")
     precondition(ChatCommand.parse("/funktionen")?.name == "/funktionen")
     precondition(TensorFoldFeatures.isHelp("Was kannst du alles?"))

@@ -26,6 +26,11 @@
 		AA0000B10000000000000001 /* LivePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B10000000000000001 /* LivePlan.swift */; };
 		AA0000B20000000000000001 /* LiveDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B20000000000000001 /* LiveDevice.swift */; };
 		AA0000B30000000000000001 /* PhoneLiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B30000000000000001 /* PhoneLiveView.swift */; };
+		AA0000B40000000000000001 /* LiveLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B40000000000000001 /* LiveLink.swift */; };
+		AA0000B50000000000000001 /* LiveCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B50000000000000001 /* LiveCapture.swift */; };
+		AA0000B60000000000000001 /* LiveDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B60000000000000001 /* LiveDesk.swift */; };
+		AA0000B70000000000000001 /* LiveIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B70000000000000001 /* LiveIntents.swift */; };
+		AA0000B80000000000000001 /* ScreenBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B80000000000000001 /* ScreenBridge.swift */; };
 		AA0000660000000000000001 /* LocalPythonRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000660000000000000001 /* LocalPythonRunner.swift */; };
 		AA0000670000000000000001 /* PythonConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000670000000000000001 /* PythonConsoleView.swift */; };
 		AA0000640000000000000001 /* ChatKeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000640000000000000001 /* ChatKeyboardLayout.swift */; };
@@ -58,9 +63,13 @@
 		AA0000700000000000000001 /* FoldActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000700000000000000001 /* FoldActivity.swift */; };
 		AA0000710000000000000001 /* FoldLiveStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000710000000000000001 /* FoldLiveStatus.swift */; };
 		AA0000720000000000000001 /* FoldActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000700000000000000001 /* FoldActivity.swift */; };
+		AA0000D20000000000000001 /* ScreenBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B80000000000000001 /* ScreenBridge.swift */; };
 		AA0000730000000000000001 /* TensorFoldWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000730000000000000001 /* TensorFoldWidgets.swift */; };
+		AA0000D30000000000000001 /* FoldBroadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000D30000000000000001 /* FoldBroadcast.swift */; };
 		AA0000740000000000000001 /* TensorFoldWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BB0000740000000000000001 /* TensorFoldWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AA0000D40000000000000001 /* FoldBroadcast.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = BB0000D40000000000000001 /* FoldBroadcast.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AA0000750000000000000001 /* FoldMark.png in Resources */ = {isa = PBXBuildFile; fileRef = BB0000750000000000000001 /* FoldMark.png */; };
+		AA0000D50000000000000001 /* FoldMark.png in Resources */ = {isa = PBXBuildFile; fileRef = BB0000D50000000000000001 /* FoldMark.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,6 +79,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = EE0000700000000000000001;
 			remoteInfo = TensorFoldWidgets;
+		};
+		EE0000D10000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EE0000020000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000D00000000000000001;
+			remoteInfo = FoldBroadcast;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -81,6 +97,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				AA0000740000000000000001 /* TensorFoldWidgets.appex in Embed App Extensions */,
+				AA0000D40000000000000001 /* FoldBroadcast.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -107,6 +124,11 @@
 		BB0000B10000000000000001 /* LivePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePlan.swift; sourceTree = "<group>"; };
 		BB0000B20000000000000001 /* LiveDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDevice.swift; sourceTree = "<group>"; };
 		BB0000B30000000000000001 /* PhoneLiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLiveView.swift; sourceTree = "<group>"; };
+		BB0000B40000000000000001 /* LiveLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveLink.swift; sourceTree = "<group>"; };
+		BB0000B50000000000000001 /* LiveCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCapture.swift; sourceTree = "<group>"; };
+		BB0000B60000000000000001 /* LiveDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDesk.swift; sourceTree = "<group>"; };
+		BB0000B70000000000000001 /* LiveIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveIntents.swift; sourceTree = "<group>"; };
+		BB0000B80000000000000001 /* ScreenBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenBridge.swift; sourceTree = "<group>"; };
 		BB0000660000000000000001 /* LocalPythonRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPythonRunner.swift; sourceTree = "<group>"; };
 		BB0000670000000000000001 /* PythonConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PythonConsoleView.swift; sourceTree = "<group>"; };
 		BB0000640000000000000001 /* ChatKeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatKeyboardLayout.swift; sourceTree = "<group>"; };
@@ -143,9 +165,13 @@
 		BB0000700000000000000001 /* FoldActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldActivity.swift; sourceTree = "<group>"; };
 		BB0000710000000000000001 /* FoldLiveStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldLiveStatus.swift; sourceTree = "<group>"; };
 		BB0000720000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = TensorFoldWidgets/Info.plist; sourceTree = SOURCE_ROOT; };
+		BB0000D20000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = FoldBroadcast/Info.plist; sourceTree = SOURCE_ROOT; };
 		BB0000730000000000000001 /* TensorFoldWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TensorFoldWidgets/TensorFoldWidgets.swift; sourceTree = SOURCE_ROOT; };
+		BB0000D30000000000000001 /* FoldBroadcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldBroadcast/FoldBroadcast.swift; sourceTree = SOURCE_ROOT; };
 		BB0000740000000000000001 /* TensorFoldWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TensorFoldWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0000D40000000000000001 /* FoldBroadcast.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FoldBroadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000750000000000000001 /* FoldMark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = FoldMark.png; path = TensorFoldQwen4/Assets.xcassets/FoldMark.imageset/FoldMark.png; sourceTree = SOURCE_ROOT; };
+		BB0000D50000000000000001 /* FoldMark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = FoldMark.png; path = TensorFoldQwen4/Assets.xcassets/FoldMark.imageset/FoldMark.png; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -164,6 +190,12 @@
 			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000D20000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -172,6 +204,7 @@
 			children = (
 				DD0000020000000000000001 /* TensorFoldQwen4 */,
 				DD0000700000000000000001 /* TensorFoldWidgets */,
+				DD0000D00000000000000001 /* FoldBroadcast */,
 				DD0000030000000000000001 /* Frameworks */,
 				DD0000040000000000000001 /* Products */,
 			);
@@ -201,6 +234,11 @@
 				BB0000B10000000000000001 /* LivePlan.swift */,
 				BB0000B20000000000000001 /* LiveDevice.swift */,
 				BB0000B30000000000000001 /* PhoneLiveView.swift */,
+				BB0000B40000000000000001 /* LiveLink.swift */,
+				BB0000B50000000000000001 /* LiveCapture.swift */,
+				BB0000B60000000000000001 /* LiveDesk.swift */,
+				BB0000B70000000000000001 /* LiveIntents.swift */,
+				BB0000B80000000000000001 /* ScreenBridge.swift */,
 				BB0000660000000000000001 /* LocalPythonRunner.swift */,
 				BB0000670000000000000001 /* PythonConsoleView.swift */,
 				BB0000640000000000000001 /* ChatKeyboardLayout.swift */,
@@ -249,6 +287,7 @@
 			children = (
 				BB0000990000000000000001 /* TensorFoldQwen4.app */,
 				BB0000740000000000000001 /* TensorFoldWidgets.appex */,
+				BB0000D40000000000000001 /* FoldBroadcast.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -261,6 +300,16 @@
 				BB0000750000000000000001 /* FoldMark.png */,
 			);
 			name = TensorFoldWidgets;
+			sourceTree = "<group>";
+		};
+		DD0000D00000000000000001 /* FoldBroadcast */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000D30000000000000001 /* FoldBroadcast.swift */,
+				BB0000D20000000000000001 /* Info.plist */,
+				BB0000D50000000000000001 /* FoldMark.png */,
+			);
+			name = FoldBroadcast;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -279,6 +328,7 @@
 			);
 			dependencies = (
 				EE0000720000000000000001 /* PBXTargetDependency */,
+				EE0000D20000000000000001 /* PBXTargetDependency */,
 			);
 			name = TensorFoldQwen4;
 			productName = TensorFoldQwen4;
@@ -300,6 +350,21 @@
 			productReference = BB0000740000000000000001 /* TensorFoldWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		EE0000D00000000000000001 /* FoldBroadcast */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FF0000D00000000000000001 /* Build configuration list for PBXNativeTarget "FoldBroadcast" */;
+			buildPhases = (
+				CC0000D10000000000000001 /* Sources */,
+				CC0000D20000000000000001 /* Frameworks */,
+				CC0000D30000000000000001 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = FoldBroadcast;
+			productName = FoldBroadcast;
+			productReference = BB0000D40000000000000001 /* FoldBroadcast.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -314,6 +379,9 @@
 						CreatedOnToolsVersion = 16.0;
 					};
 					EE0000700000000000000001 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					EE0000D00000000000000001 = {
 						CreatedOnToolsVersion = 26.0;
 					};
 				};
@@ -333,6 +401,7 @@
 			targets = (
 				EE0000010000000000000001 /* TensorFoldQwen4 */,
 				EE0000700000000000000001 /* TensorFoldWidgets */,
+				EE0000D00000000000000001 /* FoldBroadcast */,
 			);
 		};
 /* End PBXProject section */
@@ -351,6 +420,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000750000000000000001 /* FoldMark.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CC0000D30000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000D50000000000000001 /* FoldMark.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -382,6 +459,11 @@
 				AA0000B10000000000000001 /* LivePlan.swift in Sources */,
 				AA0000B20000000000000001 /* LiveDevice.swift in Sources */,
 				AA0000B30000000000000001 /* PhoneLiveView.swift in Sources */,
+				AA0000B40000000000000001 /* LiveLink.swift in Sources */,
+				AA0000B50000000000000001 /* LiveCapture.swift in Sources */,
+				AA0000B60000000000000001 /* LiveDesk.swift in Sources */,
+				AA0000B70000000000000001 /* LiveIntents.swift in Sources */,
+				AA0000B80000000000000001 /* ScreenBridge.swift in Sources */,
 				AA0000660000000000000001 /* LocalPythonRunner.swift in Sources */,
 				AA0000670000000000000001 /* PythonConsoleView.swift in Sources */,
 				AA0000640000000000000001 /* ChatKeyboardLayout.swift in Sources */,
@@ -420,6 +502,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000D10000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000D20000000000000001 /* ScreenBridge.swift in Sources */,
+				AA0000D30000000000000001 /* FoldBroadcast.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -427,6 +518,11 @@
 			isa = PBXTargetDependency;
 			target = EE0000700000000000000001 /* TensorFoldWidgets */;
 			targetProxy = EE0000710000000000000001 /* PBXContainerItemProxy */;
+		};
+		EE0000D20000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000D00000000000000001 /* FoldBroadcast */;
+			targetProxy = EE0000D10000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -465,7 +561,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -477,7 +573,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/../build-apple/llama.xcframework/ios-arm64", );
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				OTHER_LDFLAGS = (
@@ -500,7 +596,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -512,7 +608,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/../build-apple/llama.xcframework/ios-arm64", );
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				OTHER_LDFLAGS = (
@@ -534,13 +630,34 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TensorFoldWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FF0000D10000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 30;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FoldBroadcast/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = FoldBroadcast/Broadcast.entitlements;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.broadcast;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -554,13 +671,34 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TensorFoldWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FF0000D20000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 30;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FoldBroadcast/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = FoldBroadcast/Broadcast.entitlements;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.broadcast;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -595,6 +733,15 @@
 			buildConfigurations = (
 				FF0000710000000000000001 /* Debug */,
 				FF0000720000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FF0000D00000000000000001 /* Build configuration list for PBXNativeTarget "FoldBroadcast" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FF0000D10000000000000001 /* Debug */,
+				FF0000D20000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

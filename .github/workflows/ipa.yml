@@ -40,9 +40,7 @@ jobs:
           retention-days: 7
 
   build:
-    runs-on: macos-15-intel
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -158,18 +156,26 @@ jobs:
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 29
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.1.0
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 30
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.2.0
+          cast="$app/PlugIns/FoldBroadcast.appex"
+          test -x "$cast/FoldBroadcast"
+          lipo "$cast/FoldBroadcast" -verify_arch arm64
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$cast/Info.plist")" = com.apple.broadcast-services-upload
+          test "$(plutil -extract CFBundleVersion raw "$cast/Info.plist")" = 30
+          otool -L "$app/TensorFoldQwen4" | grep -F 'ScreenCaptureKit.framework'
+          otool -L "$cast/FoldBroadcast" | grep -F 'ReplayKit.framework'
           # Sign a throwaway copy in dependency order. The IPA remains unsigned.
           trial="$RUNNER_TEMP/SignTest.app"
           ditto "$app" "$trial"
           codesign -f -s - --timestamp=none "$trial/Frameworks/llama.framework"
           codesign -f -s - --timestamp=none "$trial/PlugIns/TensorFoldWidgets.appex"
+          codesign -f -s - --timestamp=none "$trial/PlugIns/FoldBroadcast.appex"
           codesign -f -s - --timestamp=none "$trial"
           codesign --verify --deep --strict --verbose=2 "$trial"
           echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.1.0"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "29"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.2.0"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "30"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -181,7 +187,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 1.1.0 (29) · SHA-256'
+            echo '### TensorFold 1.2.0 (30) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

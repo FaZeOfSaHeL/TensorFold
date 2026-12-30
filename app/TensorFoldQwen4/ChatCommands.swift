@@ -56,7 +56,7 @@ enum TensorFoldFeatures {
     }
     static let topics = [
         Topic("iPhone live steuern", "iphone|handy|geratesteuer|vollzugriff|live-modus|kurzbefehl|fernsteuer|bediene|scrolle|taschenlampe|aktionen",
-              "Mit /live und einem Auftrag öffnest du iPhone Live. Das lokale Modell plant, du prüfst und startest. Webansicht, Suchen, Scrollen, Karten, Routen, Kalenderentwurf, Nachrichten- und Mailentwurf, Erinnerungen, Kopieren, Teilen, Licht und vorhandene Apple-Kurzbefehle. Kein Zugriff auf fremde App-Bildschirme. Versand manuell."),
+              "Mit /live öffnest du iPhone Live. Lokale Planung, Sprachbefehle, Bildschirmfotos, Texterkennung, auf Wunsch zeitlich begrenzte iOS-Bildschirmfreigabe bei passendem System und Signierung. Kein freies Tippen in anderen Apps. Web, Karten, Entwürfe, Erinnerungen, Teilen, Licht, Helligkeit, Akku, Vorlesen, Wartezeiten, Vibration und Kurzbefehle mit Rückgabe und Prüftext. Routinen bleiben lokal, Versand manuell. Bildschirmtext nur einzeln bestätigt zum gekoppelten PC. Ich sehe keinen Bildschirm im normalen Chat."),
         Topic("Obsidian und Gedächtnis", "obsidian|wiki|notiz|vault|wissens|wissen|gedachtn|merk|erinnerst|beleg|semantisch",
               "Globus → Obsidian → Vault als Wissen hinzufügen. Automatische lokale Suche kombiniert Begriffe und Bedeutung. Verwende nur mitgeschickte Auszüge und verweise mit [N1] usw. /wissen öffnet die Ablage, /merke einen Vorschlag. Wiki-Pflege ergänzt Quellen und Übersichten nach Prüfung, automatisch nur nach Freigabe je Vault. Raw bleibt erhalten."),
         Topic("Projekte, Planung und Graph", "dashboard|projekt|plan|termin|aufgab|woche|heute|kanban|graph|canvas|bases|finanz|rechnung|karte|ort |person|entscheidung|folien|entwickl|verknupf",

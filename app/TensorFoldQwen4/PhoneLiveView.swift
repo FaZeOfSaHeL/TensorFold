@@ -7,6 +7,10 @@ struct PhoneLiveView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var activity
     @StateObject private var run = PhoneLiveRun()
+    @EnvironmentObject private var voice: VoiceManager
+    @State private var desk = false
+    @State private var showRoutines = false
+    @AppStorage("tf.pendingLive") private var intake = false
     @State private var initialized = false
     @FocusState private var typing: Bool
 
@@ -45,10 +49,35 @@ struct PhoneLiveView: View {
         }
         .onAppear {
             if !initialized { run.input = seed; initialized = true }
+            receive()
+        }
+        .onChange(of: intake) { _, flag in if flag { receive() } }
+        .onReceive(NotificationCenter.default.publisher(for:LiveInbox.stop)) { _ in
+            run.stop(engine)
+            voice.stopListening()
+            voice.stopSpeaking()
+            desk = false
+        }
+        .onOpenURL { url in if allowed { run.returned(url) } }
+        .sheet(isPresented:$desk) {
+            NavigationStack { LiveDesk(run:run, routinesFirst:showRoutines, access:access) }
         }
         .onChange(of: activity) { _, phase in if phase == .background { run.background(engine) } }
         .onChange(of: allowed) { _, active in if !active { run.stop(engine) } }
-        .onDisappear { if run.sheet == nil { run.stop(engine) } }
+        .onDisappear {
+            if run.sheet == nil && !desk { run.stop(engine); voice.stopListening(); voice.stopSpeaking() }
+        }
+    }
+
+    private func receive() {
+        guard intake, !desk else { return }
+        guard allowed, draft, !pending else {
+            LiveInbox.clear()
+            if allowed { run.note = "Beende den aktiven Auftrag vor einer neuen Übergabe." }
+            return
+        }
+        showRoutines = false
+        desk = true
     }
 
     private var blocked: some View {
@@ -88,8 +117,27 @@ struct PhoneLiveView: View {
     private var editor: some View {
         Form {
             Section {
+                Button {
+                    typing = false
+                    showRoutines = false
+                    desk = true
+                } label: { Label("Bildschirm & Live-Hilfe",systemImage:"viewfinder") }
+                Button {
+                    typing = false
+                    showRoutines = true
+                    desk = true
+                } label: { Label("Routinen & Automationen",systemImage:"repeat") }
+            }
+            Section {
                 TextField("Was soll ich auf dem iPhone tun?", text: $run.input, axis: .vertical)
                     .focused($typing).lineLimit(3...7).autocorrectionDisabled().textInputAutocapitalization(.never)
+                Button {
+                    typing = false
+                    voice.toggleListening(onTranscript:{ run.input = $0 },onFinal:{ run.input = $0 })
+                } label: {
+                    Label(voice.isListening || voice.isStarting ? "Diktat beenden" : "Auftrag sprechen",systemImage:voice.isListening ? "stop.circle" : "mic")
+                }
+                if let issue = voice.voiceError { Text(issue).font(.footnote).foregroundStyle(.orange) }
                 Menu {
                     ForEach(LiveInstruction.Kind.allCases,id:\.self) { kind in
                         Button {
@@ -105,11 +153,14 @@ struct PhoneLiveView: View {
                 example("Webseite live durchsuchen", "globe", "Web https://www.apple.com/de/\nFinde iPhone\nScrolle runter")
                 example("Termin und Anfahrt", "calendar", "Termin Treffen am Hauptbahnhof\nRoute Berlin Hauptbahnhof")
                 example("Kurzbefehl starten", "square.stack.3d.up", "Kurzbefehl Feierabend")
+                example("Routine mit Ergebniskontrolle", "checkmark.seal", "Kurzbefehl Arbeit | 45\nPrüfe Fertig\nAkku")
             } header: { Text("Vorlagen") } footer: {
                 Text("Eine Vorlage ersetzt den Text hier. Trage bei Kurzbefehlen den genauen Namen aus der App „Kurzbefehle“ ein. Optional kannst du mit | eine Texteingabe anhängen.")
             }
             Section {
-                Toggle("Auf der Seite automatisch fortfahren",isOn:$run.automatic)
+                Toggle("Einfache Folgeschritte automatisch",isOn:$run.automatic)
+                Toggle("Abläufe in dieser Sitzung lernen",isOn:$run.learn)
+                    .onChange(of:run.learn) { _, active in if !active { run.forget() } }
                 DisclosureGroup("Welche Schritte sind möglich?") {
                     ForEach(LiveInstruction.Kind.allCases,id:\.self) { kind in
                         VStack(alignment:.leading,spacing:4) {
@@ -121,7 +172,7 @@ struct PhoneLiveView: View {
                         .font(.footnote)
                 }
             } footer: {
-                Text("Automatisch laufen nur Finden und Scrollen in der sichtbaren Webansicht. iOS erlaubt keine freie Bedienung anderer Apps. Du bestätigst Übergaben, Änderungen und Internetzugriffe einzeln.")
+                Text("Automatisch laufen nur Finden, Scrollen, Akkustand, Warten und Ergebnisprüfung. Andere Schritte bestätigst du einzeln. Lernen merkt sich erledigte Abläufe bis zum Schließen. Routinen speicherst du selbst.")
             }
         }.disabled(pending)
     }
@@ -162,7 +213,7 @@ struct PhoneLiveView: View {
         let focused = run.index == item.id && run.phase != .stopped
         let result = run.results[item.id]
         return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: result == nil ? item.kind.icon : "checkmark.circle.fill")
+            Image(systemName: result == nil ? item.kind.icon : (result?.contains("Ergebnis unbekannt") == true ? "questionmark.circle" : "checkmark.circle.fill"))
                 .font(.title3).foregroundStyle(result != nil || focused ? Color.accentColor : Color.secondary)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 6) {
@@ -211,9 +262,17 @@ struct PhoneLiveView: View {
                     }.buttonStyle(.borderedProminent)
                 }
             } else if run.phase == .handoff {
-                Button("Zurück in TensorFold · Weiter") { run.resume() }
+                Button("Ohne Bestätigung weiter") { run.resume() }
                     .buttonStyle(.borderedProminent).disabled(!run.mayResume)
             } else if run.phase != .dialog {
+                if run.phase == .finished {
+                    Button(run.repeatSuggestion.isEmpty ? "Als Routine übernehmen" : "Wiederholt · Routine vorgeschlagen") {
+                        run.input = run.steps.map(\.line).joined(separator:"\n")
+                        run.edit(engine)
+                        showRoutines = true
+                        desk = true
+                    }.buttonStyle(.bordered)
+                }
                 Button("Neuer Auftrag") { run.edit(engine); run.input = "" }.buttonStyle(.borderedProminent)
             }
         }.controlSize(.large).frame(maxWidth:.infinity).padding(.horizontal).padding(.vertical,10)

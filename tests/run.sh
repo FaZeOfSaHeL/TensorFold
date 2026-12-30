@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 trap 'rm -f "$tmp/ChatTests" "$tmp/GitHubTests"; rmdir "$tmp"' EXIT
-sources=(app/TensorFoldQwen4/{ChatHistory,HistoryContext,ModelDiscovery,AssistantState,CloudHistory,ChatCommands,LivePlan,TableData,DownloadTelemetry}.swift)
+sources=(app/TensorFoldQwen4/{ChatHistory,HistoryContext,ModelDiscovery,AssistantState,CloudHistory,ChatCommands,LivePlan,LiveLink,TableData,DownloadTelemetry}.swift)
 if command -v xcrun >/dev/null; then
     compiler=(xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)")
     sources+=(app/TensorFoldQwen4/OfficeReader.swift)

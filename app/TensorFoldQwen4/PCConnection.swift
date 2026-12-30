@@ -213,13 +213,13 @@ final class PCConnection: ObservableObject {
         return AttachedDocument(filename: name, text: text, pageCount: nil, wasTruncated: false)
     }
 
-    func chat(system: String, messages: [(role: String, content: String)]) async throws -> String {
-        guard enabled, ready, let pair else { throw PCProblem("Verbinde zuerst deinen PC und wähle ein Modell.") }
+    func chat(system: String, messages: [(role: String, content: String)], approvedOnce: Bool = false) async throws -> String {
+        guard enabled || approvedOnce, ready, let pair else { throw PCProblem("Verbinde zuerst deinen PC und wähle ein Modell.") }
         let selected = model
         var payload = messages.map { ["role": $0.role, "content": $0.content] }
         if !system.isEmpty { payload.insert(["role": "system", "content": system], at: 0) }
         let response = try await pair.request("chat", body: ["model": selected, "messages": payload])
-        guard enabled, pairingID == pair.pin, model == selected else { throw PCProblem("Die PC-Verbindung hat sich geändert.") }
+        guard enabled || approvedOnce, pairingID == pair.pin, model == selected else { throw PCProblem("Die PC-Verbindung hat sich geändert.") }
         guard let text = response["text"] as? String, !text.isEmpty else { throw PCProblem("Die Antwort war leer.") }
         return text
     }

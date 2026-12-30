@@ -67,6 +67,8 @@ struct PrepareTensorFoldNote: AppIntent {
 
 struct TensorFoldShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: OpenPhoneLive(), phrases: ["Live in \(.applicationName) starten"], shortTitle: "iPhone Live", systemImageName: "iphone")
+        AppShortcut(intent: StopPhoneLive(), phrases: ["Live in \(.applicationName) stoppen"], shortTitle: "Live stoppen", systemImageName: "stop.circle")
         AppShortcut(intent: OpenTensorFoldNote(), phrases: ["Notiz in \(.applicationName) erfassen"], shortTitle: "Notiz erfassen", systemImageName: "square.and.pencil")
         AppShortcut(intent: OpenTensorFoldChat(), phrases: ["Chat in \(.applicationName) öffnen"], shortTitle: "Chat öffnen", systemImageName: "bubble.left")
     }

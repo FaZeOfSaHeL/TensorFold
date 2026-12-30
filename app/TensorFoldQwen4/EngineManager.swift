@@ -1510,16 +1510,16 @@ final class EngineManager: ObservableObject {
 
     // Standalone, foreground-only local inference. No chat, files, tools, PC,
     // web sources or memory are included. The result is only an editable plan.
-    func proposeLiveActions(_ question: String) async throws -> String {
+    func proposeLiveActions(_ question: String, explanation: Bool = false, picture: UIImage? = nil) async throws -> String {
         guard isUnlocked, !isTemporary, !isRemoteMode, deviceAccess.mode != .off, toolsEnabled,
               !isGenerating, canChat, !isLoadingModel, UIApplication.shared.applicationState == .active else {
             throw LiveInstruction.Problem("Lade ein lokales Modell und aktiviere die Gerätewerkzeuge.")
         }
         let session = deviceAccess.session
-        let system = LiveInstruction.instructions + "\nOrtszeit " + LiveInstruction.dateText(Date())
+        let system = (explanation ? LiveInbox.coach : LiveInstruction.instructions) + "\nOrtszeit " + LiveInstruction.dateText(Date())
         let input = question.replacingOccurrences(of: "<|", with: "‹|")
         isGenerating = true
-        statusBanner = "iPhone-Aktionen werden lokal geplant …"
+        statusBanner = explanation ? "Bildschirminhalt lokal auswerten …" : "iPhone-Aktionen werden lokal geplant …"
         defer {
             activeTokenBox = nil
             ggufStop = nil
@@ -1543,9 +1543,14 @@ final class EngineManager: ObservableObject {
             guard !reply.limited else { throw LiveInstruction.Problem("Plan zu lang. Kürze deinen Auftrag.") }
             text = reply.text
         } else if let handle = handle {
+            let maxImage = visionMaxTokens
+            let rgb = picture.flatMap { modelHasVision && explanation
+                ? ImageRgbConverter.toRgbBytes($0,maxSide:ImageRgbConverter.maxSideForTokens(maxImage)) : nil }
+            if picture != nil && rgb == nil { throw LiveInstruction.Problem("Bildverarbeitung nicht verfügbar.") }
             let box = TokenCallbackBox { _, _ in }
             activeTokenBox = box
-            let prompt = "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(input)<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            let media = rgb == nil ? "" : "<|vision_start|><|image_pad|><|vision_end|>"
+            let prompt = "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(media)\(input)<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
             let output: String? = await workQueue.run {
                 let context = Unmanaged.passRetained(box).toOpaque()
                 defer {
@@ -1558,6 +1563,12 @@ final class EngineManager: ObservableObject {
                     var params = TfQwen4GenParams(prompt: ptr, system_prompt: nil, max_new_tokens: 480,
                         temperature: 0.1, top_p: 0.9, top_k: 20, presence_penalty: 0,
                         enable_thinking: 0, raw_prompt: 1, seed: 42)
+                    if let image = rgb {
+                        return image.data.withUnsafeBytes { bytes in
+                            var item = TfQwen4Image(rgb:bytes.bindMemory(to:UInt8.self).baseAddress,width:image.width,height:image.height,max_tokens:maxImage)
+                            return tf_qwen4_generate_multimodal(handle,&params,&item,1,1,cTokenCallback,context,&stats,&error,error.count)
+                        }
+                    }
                     return tf_qwen4_generate_multimodal(handle, &params, nil, 0, 1, cTokenCallback,
                                                         context, &stats, &error, error.count)
                 }

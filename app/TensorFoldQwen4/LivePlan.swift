@@ -10,9 +10,16 @@ struct LiveInstruction: Identifiable, Equatable {
     enum Kind: String, CaseIterable {
         case web, suche, finde, scrolle, karte, route, kurzbefehl, nachricht, mail
         case termin, erinnerung, kopiere, teilen, licht, einstellungen
+        case helligkeit, akku, vorlesen, vibrieren, warte, prüfe
         var title: String {
             switch self {
             case .web: return "Webseite aufrufen"
+            case .helligkeit: return "Helligkeit einstellen"
+            case .akku: return "Gerätestatus prüfen"
+            case .vorlesen: return "Text vorlesen"
+            case .vibrieren: return "Spürbares Signal"
+            case .warte: return "Kurze Pause"
+            case .prüfe: return "Ergebnis abgleichen"
             case .suche: return "Mit DuckDuckGo suchen"
             case .finde: return "Text auf der Seite finden"
             case .scrolle: return "Seite scrollen"
@@ -32,6 +39,12 @@ struct LiveInstruction: Identifiable, Equatable {
         var icon: String {
             switch self {
             case .web, .suche: return "globe"
+            case .helligkeit: return "sun.max"
+            case .akku: return "battery.75percent"
+            case .vorlesen: return "speaker.wave.2"
+            case .vibrieren: return "waveform"
+            case .warte: return "timer"
+            case .prüfe: return "checkmark.seal"
             case .finde: return "magnifyingglass"
             case .scrolle: return "arrow.up.and.down"
             case .karte, .route: return "map"
@@ -49,6 +62,12 @@ struct LiveInstruction: Identifiable, Equatable {
         var example: String {
             switch self {
             case .web: return "Web https://www.apple.com/de/"
+            case .helligkeit: return "Helligkeit 60"
+            case .akku: return "Akku"
+            case .vorlesen: return "Vorlesen Dein Plan ist bereit."
+            case .vibrieren: return "Vibrieren"
+            case .warte: return "Warte 3"
+            case .prüfe: return "Prüfe Fertig"
             case .suche: return "Suche Sehenswürdigkeiten in Berlin"
             case .finde: return "Finde iPhone"
             case .scrolle: return "Scrolle runter"
@@ -101,6 +120,12 @@ struct LiveInstruction: Identifiable, Equatable {
     Teilen Text
     Licht an oder Licht aus
     Einstellungen (nur TensorFold)
+    Helligkeit 10 bis 100 (eine Zahl)
+    Akku (ohne Parameter)
+    Vibrieren (ohne Parameter)
+    Vorlesen Text
+    Warte Sekunden (1 bis 30)
+    Prüfe erwarteter Text (direkt nach Kurzbefehl, Akku oder Helligkeit)
     Nur gewünschte Aktionen. Erfinde keine Namen, Adressen oder Daten. Nachricht, Mail und Termin sind Entwürfe. Keine Empfänger, der Nutzer wählt sie selbst. Nie einen Kurzbefehl erfinden. Wenn eine Aufgabe so nicht möglich ist, antworte nur UNMÖGLICH.
     """
     static func dateText(_ date: Date) -> String { formatter().string(from: date) }
@@ -138,12 +163,20 @@ struct LiveInstruction: Identifiable, Equatable {
             let fields = parameter.components(separatedBy: "|").map(trim)
             let value = fields[0], extra = fields.count == 2 ? fields[1] : ""
             let canSplit = [Kind.termin,.erinnerung,.kurzbefehl,.mail].contains(kind)
-            guard (kind == .einstellungen ? value.isEmpty : !value.isEmpty),
+            guard ([Kind.einstellungen,.akku,.vibrieren].contains(kind) ? value.isEmpty : !value.isEmpty),
                   fields.count == 1 || (canSplit && fields.count == 2 && !extra.isEmpty) else {
                 throw Problem("\(label) ist unvollständig. Beispiel\n\(kind.example)")
             }
             if kind.onPage && !page { throw Problem("Öffne vor „\(kind.title)“ eine Webseite oder Suche.") }
             switch kind {
+            case .helligkeit,.warte:
+                guard let n = Int(value), (kind == .warte ? 1...30 : 10...100).contains(n) else {
+                    throw Problem("Warte 1 bis 30 Sekunden oder wähle 10 bis 100 Prozent Helligkeit.")
+                }
+            case .prüfe:
+                guard let last = steps.last, [Kind.kurzbefehl,.akku,.helligkeit].contains(last.kind), value.count <= 200 else {
+                    throw Problem("Prüfe einen kurzen Text direkt nach Kurzbefehl, Akku oder Helligkeit.")
+                }
             case .web:
                 guard let c = URLComponents(string: value), c.scheme == "https", c.host?.contains(".") == true,
                       c.user == nil, c.password == nil, !value.contains(where: \.isWhitespace),

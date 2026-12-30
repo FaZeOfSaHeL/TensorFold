@@ -865,6 +865,7 @@ struct ChatView: View {
     @State private var isUserScrolling = false
     @State private var commandDraft = ""
     @State private var liveRequest = ""
+    @AppStorage("tf.pendingLive") private var pendingLive = false
     @State private var originalID = UUID()
     @State private var proposal: String?
     @State private var tableSource = ""
@@ -924,6 +925,7 @@ struct ChatView: View {
             }
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
             .onChange(of: openWiki, initial: true) { _, _ in resumeNotebookIntake() }
+            .onChange(of: pendingLive, initial: true) { _, _ in resumeNotebookIntake() }
             .onChange(of: engine.isTemporary) { _, _ in resumeNotebookIntake() }
             .onChange(of: openTimers, initial: true) { _, flag in
                 if flag && engine.isUnlocked && !engine.isTemporary && sheet == nil {
@@ -956,6 +958,12 @@ struct ChatView: View {
     private func resumeNotebookIntake() {
         guard engine.isUnlocked, !engine.isTemporary, sheet == nil, !showCamera, !showPhotoPicker,
               scenePhase == .active else { return }
+        if pendingLive {
+            isDraftFocused = false
+            liveRequest = ""
+            sheet = .live
+            return
+        }
         notebookSeed = ""
         guard openWiki || PendingNotebookShares.hasMore else { return }
         let item = PendingNotebookShares.take()

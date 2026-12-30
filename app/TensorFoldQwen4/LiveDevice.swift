@@ -185,6 +185,20 @@ final class PhoneLiveRun: ObservableObject {
     @Published var sheet: LiveInstruction?
     @Published var browser: LiveBrowser?
     @Published var automatic = true
+    @Published var learn = false
+    @Published var learned = ""
+    @Published var repeatSuggestion = ""
+    private var recent = [String:Int]()
+    private var shortcut: LiveCallback?
+    private var checkedValue: String?
+    private var reliable = true
+    private let speaker = AVSpeechSynthesizer()
+    func forget() {
+        learn = false
+        recent.removeAll()
+        learned = ""
+        repeatSuggestion = ""
+    }
     private var currentJob: Task<Void,Never>?
     private var generation = UUID()
     private var lit: AVCaptureDevice?
@@ -232,6 +246,8 @@ final class PhoneLiveRun: ObservableObject {
                     if action.kind == .suche { _ = try FoldSearch.requestURL(action.value) }
                 }
                 steps = plan
+                reliable = true
+                checkedValue = nil
                 results.removeAll()
                 index = 0
                 phase = .ready
@@ -245,7 +261,8 @@ final class PhoneLiveRun: ObservableObject {
     }
 
     func edit(_ engine: EngineManager) {
-        let remaining = steps.dropFirst(index).map(\.line).joined(separator:"\n")
+        let start = current?.kind == .prüfe ? max(0,index-1) : index
+        let remaining = steps.dropFirst(start).map(\.line).joined(separator:"\n")
         stop(engine)
         if !remaining.isEmpty { input = remaining }
         steps = []
@@ -256,6 +273,8 @@ final class PhoneLiveRun: ObservableObject {
     }
 
     func stop(_ engine: EngineManager) {
+        shortcut = nil
+        speaker.stopSpeaking(at:.immediate)
         generation = UUID()
         currentJob?.cancel()
         if phase == .planning && engine.isGenerating { engine.cancelGeneration() }
@@ -287,16 +306,18 @@ final class PhoneLiveRun: ObservableObject {
             do {
                 try check(engine,action)
                 if action.kind.external {
-                    let url = action.kind == .einstellungen ? URL(string: UIApplication.openSettingsURLString) : action.destination
+                    shortcut = action.kind == .kurzbefehl ? LiveCallback() : nil
+                    let url = action.kind == .einstellungen ? URL(string: UIApplication.openSettingsURLString) :
+                        (action.kind == .kurzbefehl ? shortcut?.url(for:action) : action.destination)
                     guard let url else { throw Issue("Ziel ungültig.") }
                     phase = .handoff
                     pendingHandoff = true
                     note = "Warte auf iOS …"
                     let opened = await UIApplication.shared.open(url, options: [:])
-                    guard generation == id else { return }
+                    guard generation == id, phase == .handoff else { return }
                     pendingHandoff = false
                     guard opened else { throw Issue("iOS konnte das Ziel nicht öffnen.") }
-                    note = "An iOS übergeben. TensorFold kann den Abschluss in der anderen App nicht sehen."
+                    note = shortcut == nil ? "An iOS übergeben. Abschluss in der anderen App unbekannt." : "Warte auf die Rückmeldung von Kurzbefehle …"
                     return
                 }
                 if [.nachricht,.mail,.termin,.teilen].contains(action.kind) {
@@ -315,7 +336,7 @@ final class PhoneLiveRun: ObservableObject {
                 let report = try await perform(action, engine: engine)
                 guard generation == id else { return }
                 complete(report)
-                if automatic, current?.kind.onPage == true, phase == .ready {
+                if automatic, let following = current, following.kind.onPage || [.akku,.warte,.prüfe].contains(following.kind), phase == .ready {
                     phase = .running
                     note = "Nächste Seitenaktion …"
                     try await Task.sleep(nanoseconds: 1_300_000_000)
@@ -332,15 +353,47 @@ final class PhoneLiveRun: ObservableObject {
         }
     }
 
+    func returned(_ url: URL) {
+        guard phase == .handoff, current?.kind == .kurzbefehl, let reply = shortcut?.read(url) else { return }
+        shortcut = nil
+        pendingHandoff = false
+        switch reply {
+        case .ok(let text):
+            checkedValue = text
+            complete(text.isEmpty ? "Kurzbefehl beendet, kein Text zurückgegeben." : "Rückgabe · " + text)
+            if let next = current, next.kind == .prüfe, automatic {
+                do { complete(try compare(next)) }
+                catch { phase = .failed; note = error.localizedDescription }
+            }
+        case .cancel: phase = .failed; note = "Kurzbefehl abgebrochen. Keine Folgeschritte ausgeführt."
+        case .failed(let reason): phase = .failed; note = reason.isEmpty ? "Kurzbefehl fehlgeschlagen." : reason
+        }
+    }
+    private func compare(_ step: LiveInstruction) throws -> String {
+        guard let value = checkedValue, value.localizedCaseInsensitiveContains(step.value) else {
+            throw Issue("Der erwartete Text fehlt. Prüfe das Ergebnis und bearbeite bei Bedarf den Ablauf.")
+        }
+        return "Im Ergebnis gefunden · " + step.value
+    }
     private func complete(_ result: String) {
+        if current?.kind == .akku || current?.kind == .helligkeit { checkedValue = result }
         results[index] = result
         index += 1
         phase = current == nil ? .finished : .ready
         note = current == nil ? "Ablauf beendet." : "Nächster Schritt wartet auf dich."
+        if current == nil, reliable, learn, steps.count > 1 {
+            let lines = steps.map(\.line).joined(separator:"\n")
+            recent[lines,default:0] += 1
+            learned = lines
+            if recent[lines,default:0] >= 2 { repeatSuggestion = lines }
+        }
     }
     var mayResume: Bool { phase == .handoff && !pendingHandoff }
     func resume() {
         guard mayResume else { return }
+        shortcut = nil
+        reliable = false
+        checkedValue = nil
         complete("An iOS übergeben · Ergebnis unbekannt")
     }
     func dialogResult(_ result: String,_ success: Bool) {
@@ -367,6 +420,36 @@ final class PhoneLiveRun: ObservableObject {
 
     private func perform(_ action: LiveInstruction, engine: EngineManager) async throws -> String {
         switch action.kind {
+        case .prüfe: return try compare(action)
+        case .warte:
+            try await Task.sleep(for:.seconds(Int(action.value) ?? 1))
+            try check(engine,action)
+            return "Pause beendet"
+        case .vibrieren:
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            return "Signal angefordert"
+        case .akku:
+            let phone = UIDevice.current
+            let previous = phone.isBatteryMonitoringEnabled
+            phone.isBatteryMonitoringEnabled = true
+            defer { phone.isBatteryMonitoringEnabled = previous }
+            let level = phone.batteryLevel
+            guard level >= 0 else { throw Issue("Akkustand nicht verfügbar.") }
+            return "Akku \(Int((level*100).rounded())) % · Stromsparmodus " + (ProcessInfo.processInfo.isLowPowerModeEnabled ? "an" : "aus")
+        case .helligkeit:
+            guard let amount = Int(action.value), let screen = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive })?.screen else {
+                throw Issue("Kein aktiver Bildschirm.")
+            }
+            screen.brightness = CGFloat(amount)/100
+            let actual = Int((screen.brightness*100).rounded())
+            guard abs(actual-amount) <= 1 else { throw Issue("Helligkeit weicht ab. Aktuell \(actual) %.") }
+            return "Helligkeit \(actual) %"
+        case .vorlesen:
+            let words = AVSpeechUtterance(string:action.value)
+            words.voice = AVSpeechSynthesisVoice(language:"de-DE")
+            speaker.speak(words)
+            return "Sprachausgabe gestartet"
         case .web,.suche:
             let address = action.kind == .web ? FoldSearch.address(action.value) : action.destination
             guard let url = address else { throw WebIssue.link }
