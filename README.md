@@ -1,8 +1,8 @@
-# TensorFold 1.1.0 · Build 29
+# TensorFold 1.2.0 · Build 30
 
-[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/e5b7a2287069cfdd907b8c00cc700319420c47a9/TensorFold-1.1.0-Build29-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52651170491)
+[IPA für ESign direkt laden](https://raw.githubusercontent.com/FaZeOfSaHeL/TensorFold/231e49b50e7a0d8acf416398789a96689dc69889/TensorFold-1.2.0-Build30-ESign.ipa) · [Geprüfter Build](https://github.com/FaZeOfSaHeL/TensorFold/actions/runs/52656853902/job/162955274389)
 
-SHA-256 `29238869cc28c0a7eb10d4caa5d8e7cf851fbe993c232966d668ba8b1a110026`
+SHA-256 `ffaf4ffb12a8eb075dc648e724c3a79b68386d7d5b4d5aa4752fb942dcb84baf`
 
 Die IPA ist unsigniert. Wenn du bereits TensorFold installiert hast, sichere vor dem Update die wichtigen Chats und behalte in ESign die bisherige App-ID und Signieridentität bei. Vermeide eine Deinstallation, damit die lokalen Daten erhalten bleiben können. Für Widgets und Kurzbefehle müssen Signatur und Berechtigungen passen.
 
@@ -24,7 +24,27 @@ Mit „Mit KI planen“ erstellt das lokale Textmodell einen Vorschlag für bis 
 
 Du kannst Aktionen auch als einzelne Zeilen eingeben. „Termin Treffen“ öffnet den Kalendereditor. „Route Berlin Hauptbahnhof“ übergibt das Ziel an Karten. Bei Nachrichten und E-Mails wählst du Empfänger und Versand im iOS-Dialog.
 
-„Kurzbefehl Feierabend“ übergibt den Namen an Apples App Kurzbefehle. Ersetze „Feierabend“ durch den exakten Namen eines vorhandenen [eigenen Kurzbefehls](https://support.apple.com/de-de/guide/shortcuts/apd84c576f8c/ios). Nach einem App-Wechsel kommst du selbst zurück. TensorFold kann weder die Bildschirme anderer Apps sehen noch ihre Tasten bedienen. Bereits gestartete Kurzbefehle können selbstständig weiterlaufen.
+**Apple Kurzbefehle und Routinen**
+
+Öffne „Routinen & Automationen“, um einen Ablauf zu speichern oder ihn als Vorlage einzusetzen. Für eine persönliche Automation in Apple Kurzbefehle kannst du „TensorFold-Routine aufrufen“ mit dem gespeicherten Namen verwenden. Den Auslöser bestimmst du in iOS. Der Ablauf öffnet sich zur Prüfung. Aktivierst du Lernen, merkt sich die App während der Sitzung erfolgreich erledigte Schritte und schlägt wiederholte Abläufe zum Speichern vor. Speichere keine Geheimnisse in den Schritttexten.
+
+Für einen Rückgabetest erstellst du in Kurzbefehle einen Ablauf „Arbeit“ mit der letzten Aktion „Text“ und dem Inhalt „Fertig“. Setze in iPhone Live diese drei Zeilen ein.
+
+    Kurzbefehl Arbeit | 45
+    Prüfe Fertig
+    Akku
+
+TensorFold kann die Textausgabe, einen Abbruch oder eine Fehlermeldung zuordnen. Die Prüfung sucht nach dem angegebenen Text. Eine Rückgabe beweist keine Änderung in einer anderen App. Ein abgebrochener oder von der App-Sperre unterbrochener Ablauf kann bereits Auswirkungen haben. Prüfe das vor einem erneuten Start. Bei ausbleibender Antwort kannst du selbst zurückkehren. Die automatische Fortsetzung ist auf Textsuche und Scrollen in der eigenen Webseite, Akkustand, Wartezeiten und Ergebnisprüfungen begrenzt.
+
+**Bildschirm & Live-Hilfe**
+
+Für ein Einzelbild wähle ein Bildschirmfoto. Alternativ verbindest du in Apple Kurzbefehle die Aktion zum Aufnehmen eines Bildschirmfotos mit „Bildschirmfoto in TensorFold analysieren“ und legst diesen Ablauf auf die Aktionstaste. Diese Aktion öffnet die Auswahl und liefert erkannten Text an den aufrufenden Kurzbefehl. Überprüfe dessen weitere Schritte.
+
+Die in dieser IPA verfügbare Bildschirmübertragung verwendet ReplayKit. Für ReplayKit müssen die App und FoldBroadcast.appex mit derselben App-Gruppe group.org.bobclawblaw.tensorfold-qwen4.live signiert sein. Ohne diese Freigabe oder bei entfernter Erweiterung bleibt die Einzelbildfunktion verfügbar. Die IPA enthält keine Zertifikate oder Provisioning-Profile.
+
+Starte die Übertragung sichtbar in iOS, wechsle zur gewünschten Ansicht und kehre vor dem Stoppen zu TensorFold zurück. Eine Sitzung dauert maximal fünf Minuten. Bei ReplayKit gibt die Erweiterung das letzte Bild über einen geschützten lokalen Zwischenspeicher weiter. Beende die Übertragung am roten iOS-Symbol. Die App-Sperre kann die Sitzung beim Wechsel beenden. Geschützte Inhalte können ausgeblendet sein. Kein Mitschnitt des Mikrofons, kein freies Tippen in anderen Apps.
+
+Die Antwort auf eine Frage bezieht sich auf das letzte Bild bei einem lokalen Modell mit Bildunterstützung, sonst auf den erkannten Text. Obsidian-Wissen ist optional. Das Speichern läuft über eine Notizvorschau im freigegebenen Vault. Für ein gemeinsames Gedächtnis muss derselbe Vault separat zwischen den Geräten synchronisiert sein. Die PC-Zweitmeinung sendet nach Prüfung nur den angezeigten Text und einen Erklärungsauftrag an den gekoppelten Rechner. Entferne persönliche Daten vor dem Senden.
 
 ## Was ich kann
 
