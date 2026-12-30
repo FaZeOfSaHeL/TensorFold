@@ -26,6 +26,11 @@ final class LiveCapture: ObservableObject {
     @Published private(set) var count = 0
     @Published private(set) var hints: [String] = []
     @Published var announce = false
+    @Published var readChanges = false
+    @Published var watch = "" { didSet { matched = false } }
+    @Published private(set) var matched = false
+    weak var feedback: VoiceManager?
+    private var lastSpeech = Date.distantPast
     private var expiry: Task<Void,Never>?
     private var grant: ScreenBridge.Grant?
     private var driver: AnyObject?
@@ -34,7 +39,7 @@ final class LiveCapture: ObservableObject {
     var active: Bool { tracking || armed }
     var native: Bool {
         #if canImport(ScreenCaptureKit)
-        if #available(iOS 27.0, *) { return true }
+        if #available(iOS 27.0, *) { return SCContentSharingPicker.shared.isAvailable }
         #endif
         return false
     }
@@ -55,7 +60,7 @@ final class LiveCapture: ObservableObject {
             if self?.revision == id { self?.stop(); self?.note = "Die fünf Minuten sind um. Freigabe beendet." }
         }
         #if canImport(ScreenCaptureKit)
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.0, *), native {
             armed = true
             note = "Wähle im iOS-Dialog den ganzen Bildschirm."
             let stream = DisplayStream()
@@ -104,16 +109,35 @@ final class LiveCapture: ObservableObject {
         self.grant = grant
         if !away, let sample = bridge.take() {
             accept(sample)
+            armed = false
             tracking = true
             note = "Letzte Aufnahme übernommen. Für weitere Bilder wechsle wieder zur anderen App."
         }
     }
 
     func accept(_ sample: ScreenSample) {
+        let changed = sample.text != current?.text
         for item in sample.flags where !hints.contains(item) { hints.append(item) }
-        if sample.text != current?.text || sample.text.isEmpty { count += 1 }
+        if changed || sample.text.isEmpty { count += 1 }
         current = sample
         note = sample.text.isEmpty ? "Bild verfügbar, kein Text erkannt." : "Bildschirmtext lokal erkannt."
+        guard tracking, driver != nil, changed else { return }
+        let key = watch.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !key.isEmpty, !matched, sample.text.localizedCaseInsensitiveContains(key) {
+            matched = true
+            if announce { feedback?.speakFullMessage("Gesuchter Text erkannt."); return }
+        }
+        guard readChanges, Date().timeIntervalSince(lastSpeech) >= 5, feedback?.isSpeaking == false else { return }
+        let words = sample.text.lowercased()
+        var cue: String?
+        if ["fehlgeschlagen", "fehler", "nicht möglich", "error", "gescheitert"].contains(where:words.contains) {
+            cue = "Mögliche Fehlermeldung. Wechsle für eine Erklärung zu TensorFold."
+        } else if ["erlauben", "zugriff anfordern", "bestätigen", "zulassen"].contains(where:words.contains) {
+            cue = "Eine Bestätigung könnte nötig sein. Prüfe den Dialog."
+        } else if ["erfolgreich", "abgeschlossen", "gespeichert"].contains(where:words.contains) {
+            cue = "Hinweis auf einen abgeschlossenen Schritt erkannt."
+        }
+        if let cue { lastSpeech = Date(); feedback?.speakFullMessage(cue) }
     }
 
     func stop() {
@@ -124,7 +148,7 @@ final class LiveCapture: ObservableObject {
         if #available(iOS 27.0, *) { (driver as? DisplayStream)?.end() }
         #endif
         driver = nil
-        if let grant, bridge?.grant?.session == grant.session { bridge?.revoke() }
+        if let grant { bridge?.revoke(for:grant.session) }
         let wasBroadcast = grant != nil
         grant = nil
         armed = false
@@ -136,6 +160,7 @@ final class LiveCapture: ObservableObject {
         stop()
         current = nil
         count = 0
+        matched = false
         hints = []
         note = ""
     }

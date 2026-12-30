@@ -71,11 +71,13 @@ struct PhoneLiveView: View {
 
     private func receive() {
         guard intake, !desk else { return }
+        if run.phase == .finished || run.phase == .stopped { run.edit(engine) }
         guard allowed, draft, !pending else {
             LiveInbox.clear()
             if allowed { run.note = "Beende den aktiven Auftrag vor einer neuen Übergabe." }
             return
         }
+        voice.stopListening()
         showRoutines = false
         desk = true
     }
@@ -119,11 +121,13 @@ struct PhoneLiveView: View {
             Section {
                 Button {
                     typing = false
+                    voice.stopListening()
                     showRoutines = false
                     desk = true
                 } label: { Label("Bildschirm & Live-Hilfe",systemImage:"viewfinder") }
                 Button {
                     typing = false
+                    voice.stopListening()
                     showRoutines = true
                     desk = true
                 } label: { Label("Routinen & Automationen",systemImage:"repeat") }
@@ -232,7 +236,7 @@ struct PhoneLiveView: View {
         switch item.kind {
         case .web: return "Öffnet diese Seite online in einer eigenen Webansicht. Anmeldungen und andere Domains sind nicht Teil des Ablaufs."
         case .suche: return "Übermittelt den angezeigten Suchtext an DuckDuckGo."
-        case .kurzbefehl: return "Kann weitere Apps steuern und Daten weitergeben. Prüfe deinen Kurzbefehl vor dem Start."
+        case .kurzbefehl: return "Kann weitere Apps steuern und Daten weitergeben. Prüfe den Kurzbefehl vor dem Start. Die TensorFold-App-Sperre kann beim Wechsel die Rückgabe unterbrechen."
         case .nachricht,.mail: return "Du wählst Empfänger und Versand im iOS-Dialog."
         case .termin: return "Prüfe Datum und Uhrzeit im Kalenderdialog und tippe dort auf Hinzufügen."
         case .erinnerung: return "Schreibt in deine Standardliste in Erinnerungen."
@@ -249,9 +253,9 @@ struct PhoneLiveView: View {
             } else if draft {
                 if !engine.canChat { Text("Ohne geladenes Modell kannst du die Vorlagen direkt nutzen.").font(.caption) }
                 HStack {
-                    Button("Schritte prüfen") { typing = false; run.prepare(engine,model:false) }
+                    Button("Schritte prüfen") { typing = false; voice.stopListening(); run.prepare(engine,model:false) }
                         .buttonStyle(.bordered).disabled(!valid || engine.isGenerating)
-                    Button("Mit KI planen") { typing = false; run.prepare(engine,model:true) }
+                    Button("Mit KI planen") { typing = false; voice.stopListening(); run.prepare(engine,model:true) }
                         .buttonStyle(.borderedProminent).disabled(!valid || !engine.canChat || engine.isGenerating)
                 }
             } else if ready, let action = run.current {

@@ -46,17 +46,26 @@ struct ScreenBridge {
         let end: Date
         var away: Bool
     }
+    private struct Envelope: Codable {
+        let session: UUID
+        let sample: ScreenSample
+    }
     let folder: URL
     init?() {
         let group = "group.org.bobclawblaw.tensorfold-qwen4.live"
         guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
         folder = dir.appendingPathComponent("Library/Caches/PhoneLive",isDirectory:true)
         do { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) } catch { return nil }
+        if grant == nil { revoke() }
     }
     private var grantFile: URL { folder.appendingPathComponent("window") }
     private var frameFile: URL { folder.appendingPathComponent("current") }
+    private var storedGrant: Grant? {
+        guard let data = try? Data(contentsOf:grantFile) else { return nil }
+        return try? JSONDecoder().decode(Grant.self,from:data)
+    }
     var grant: Grant? {
-        guard let data = try? Data(contentsOf:grantFile), let item = try? JSONDecoder().decode(Grant.self,from:data),
+        guard let item = storedGrant,
               (0...301).contains(item.end.timeIntervalSinceNow) else { return nil }
         return item
     }
@@ -65,17 +74,20 @@ struct ScreenBridge {
     }
     func publish(_ sample: ScreenSample, for session: UUID) throws {
         guard let active = grant, active.session == session, active.away else { return }
-        try JSONEncoder().encode(sample).write(to:frameFile,options:[.atomic,.completeFileProtection])
+        try JSONEncoder().encode(Envelope(session:session,sample:sample)).write(to:frameFile,options:[.atomic,.completeFileProtection])
         if grant?.session != session { discard() }
     }
     func take() -> ScreenSample? {
         guard let data = try? Data(contentsOf:frameFile) else { return nil }
         discard()
-        guard let sample = try? JSONDecoder().decode(ScreenSample.self,from:data),
-              (-301...1).contains(sample.date.timeIntervalSinceNow) else { return nil }
-        return sample
+        guard let item = try? JSONDecoder().decode(Envelope.self,from:data), item.session == grant?.session,
+              (-301...1).contains(item.sample.date.timeIntervalSinceNow) else { return nil }
+        return item.sample
     }
     func discard() { try? FileManager.default.removeItem(at:frameFile) }
+    func revoke(for id: UUID) {
+        if storedGrant?.session == id { revoke() }
+    }
     func revoke() {
         try? FileManager.default.removeItem(at:grantFile)
         discard()

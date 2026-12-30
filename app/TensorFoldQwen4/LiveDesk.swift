@@ -19,6 +19,7 @@ struct LiveDesk: View {
     @State private var evidence = ""
     @State private var result = ""
     @State private var photo: PhotosPickerItem?
+    @State private var pickingPhoto = false
     @State private var readAloud = false
     @State private var useNotes = false
     @State private var note = false
@@ -32,8 +33,6 @@ struct LiveDesk: View {
     @State private var selected: LiveRoutine?
     @State private var prompt = ""
     @State private var suggestion = ""
-    @State private var watch = ""
-    @State private var matched = false
     private var allowed: Bool { PhoneLiveRun.canUse(engine) }
     private var visual: Bool { engine.modelHasVision && display.current?.picture != nil }
 
@@ -65,6 +64,7 @@ struct LiveDesk: View {
         .onAppear {
             if opened { return }
             opened = true
+            display.feedback = voice
             routines = routinesFirst
             draft = run.input
             load()
@@ -80,14 +80,15 @@ struct LiveDesk: View {
         .onReceive(NotificationCenter.default.publisher(for:LiveInbox.stop)) { _ in shutdown(); dismiss() }
         .onChange(of:display.current?.date) { _, _ in updateScreen() }
         .onChange(of:photo) { _, value in if let value { importImage(value) } }
-        .onDisappear { shutdown() }
-        .sheet(isPresented:$note) {
+        .photosPicker(isPresented:$pickingPhoto,selection:$photo,matching:.images)
+        .onDisappear { if !note && !confirmPC && !pickingPhoto { shutdown() } }
+        .sheet(isPresented:$note,onDismiss:{ prompt = ""; intake() }) {
             NavigationStack {
-                NotebookQuickCapture(page:"shared",seed:noteText)
+                NotebookQuickCapture(page:"shared",seed:prompt)
                     .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Schließen") { note = false } } }
             }
         }
-        .sheet(isPresented:$confirmPC) {
+        .sheet(isPresented:$confirmPC,onDismiss:{ pcText = ""; intake() }) {
             NavigationStack {
                 Form {
                     Section {
@@ -140,14 +141,15 @@ struct LiveDesk: View {
                 } else {
                     Text("Für ReplayKit fehlen die signierte Erweiterung oder die gemeinsame App-Gruppe. Nutze ein Foto oder die Aktionstaste.").font(.footnote)
                 }
-                PhotosPicker(selection:$photo,matching:.images) { Label("Bildschirmfoto wählen",systemImage:"photo") }.disabled(busy)
+                Button { pickingPhoto = true } label: { Label("Bildschirmfoto wählen",systemImage:"photo") }.disabled(busy)
             }
             if !display.note.isEmpty { Text(display.note).font(.footnote) }
             if display.native {
-                TextField("Auf diesen Text achten",text:$watch)
-                    .onChange(of:watch) { _,_ in matched = false }
-                if matched { Label("Text erkannt",systemImage:"checkmark.seal.fill").foregroundStyle(.green) }
+                TextField("Auf diesen Text achten",text:$display.watch)
+                if display.matched { Label("Text erkannt",systemImage:"checkmark.seal.fill").foregroundStyle(.green) }
                 Toggle("Treffer ansagen",isOn:$display.announce)
+                Toggle("Fehler und Dialoge ansagen",isOn:$display.readChanges)
+                Text("Die Live-Hinweise reagieren auf Schlüsselwörter. Sie lesen keine persönlichen Bildschirmtexte laut vor.").font(.caption)
             }
             DisclosureGroup("Aktionstaste einrichten") {
                 Text("Erstelle in Kurzbefehle einen Ablauf mit „Bildschirmfoto aufnehmen“ und danach „Bildschirmfoto in TensorFold analysieren“. Übergib das Foto an die zweite Aktion. Wähle diesen Ablauf unter Einstellungen → Aktionstaste → Kurzbefehl. Starte ihn in der App, die du zeigen willst.")
@@ -199,6 +201,8 @@ struct LiveDesk: View {
             if !engine.canChat { Text("Lade ein Modell für Erklärungen. Die Texterkennung funktioniert auch ohne Modell.").font(.footnote) }
             if engine.pc.ready {
                 Button {
+                    voice.stopListening()
+                    if display.active { display.stop() }
                     pcText = query
                     confirmPC = true
                 } label: { Label("Text vom PC erklären lassen …",systemImage:"desktopcomputer") }
@@ -213,7 +217,7 @@ struct LiveDesk: View {
                 }
             }
             if !noteText.isEmpty {
-                Button { display.stop(); note = true } label: { Label("In Obsidian prüfen und merken",systemImage:"book.closed") }
+                Button { voice.stopListening(); display.stop(); prompt = noteText; note = true } label: { Label("In Obsidian prüfen und merken",systemImage:"book.closed") }
                     .disabled(busy)
             }
             if !goal.isEmpty {
@@ -299,7 +303,7 @@ struct LiveDesk: View {
     }
 
     private func intake() {
-        guard allowed, let item = LiveInbox.take() else { return }
+        guard allowed, !note, !confirmPC, !pickingPhoto, let item = LiveInbox.take() else { return }
         clear()
         routines = false
         switch item {
@@ -332,10 +336,6 @@ struct LiveDesk: View {
         evidence = sample.text
         suggestion = LiveRoutine.suggest(display.hints)
         result = ""
-        if !watch.isEmpty, !matched, sample.text.localizedCaseInsensitiveContains(watch) {
-            matched = true
-            if display.announce { voice.speakFullMessage("Gesuchter Text erkannt.") }
-        }
     }
 
     private func importImage(_ item: PhotosPickerItem) {
@@ -410,7 +410,6 @@ struct LiveDesk: View {
         result = ""
         status = ""
         pcText = ""
-        matched = false
         suggestion = ""
     }
     private func shutdown() {

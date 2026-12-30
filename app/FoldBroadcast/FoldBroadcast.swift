@@ -14,7 +14,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastStarted(withSetupInfo setupInfo: [String : NSObject]?) {
         guard let active = bridge?.grant else { finish(); return }
         session = active.session
-        let work = DispatchWorkItem { [weak self] in self?.finish() }
+        let work = DispatchWorkItem { [weak self] in
+            self?.bridge?.revoke(for:active.session)
+            self?.endWithNotice()
+        }
         deadline = work
         DispatchQueue.main.asyncAfter(deadline:.now()+max(0,active.end.timeIntervalSinceNow),execute:work)
     }
@@ -22,12 +25,15 @@ final class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastResumed() { paused = false }
     override func broadcastFinished() {
         deadline?.cancel()
-        if bridge?.grant?.session == session { bridge?.revoke() }
+        if let session { bridge?.revoke(for:session) }
         session = nil
         history.removeAll()
     }
     private func finish() {
         broadcastFinished()
+        endWithNotice()
+    }
+    private func endWithNotice() {
         finishBroadcastWithError(NSError(domain:"TensorFold.Live",code:1,userInfo:[
             NSLocalizedDescriptionKey:"Freigabe beendet. Starte die nächste Sitzung in TensorFold unter iPhone Live."
         ]))
