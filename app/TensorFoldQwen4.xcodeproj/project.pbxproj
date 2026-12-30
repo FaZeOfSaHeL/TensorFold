@@ -23,6 +23,9 @@
 		AA0000F10000000000000001 /* SemanticMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000F10000000000000001 /* SemanticMemory.swift */; };
 		AA0000690000000000000001 /* ObsidianView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000690000000000000001 /* ObsidianView.swift */; };
 		AA0000650000000000000001 /* DeviceAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000650000000000000001 /* DeviceAccess.swift */; };
+		AA0000B10000000000000001 /* LivePlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B10000000000000001 /* LivePlan.swift */; };
+		AA0000B20000000000000001 /* LiveDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B20000000000000001 /* LiveDevice.swift */; };
+		AA0000B30000000000000001 /* PhoneLiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000B30000000000000001 /* PhoneLiveView.swift */; };
 		AA0000660000000000000001 /* LocalPythonRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000660000000000000001 /* LocalPythonRunner.swift */; };
 		AA0000670000000000000001 /* PythonConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000670000000000000001 /* PythonConsoleView.swift */; };
 		AA0000640000000000000001 /* ChatKeyboardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000640000000000000001 /* ChatKeyboardLayout.swift */; };
@@ -101,6 +104,9 @@
 		BB0000F10000000000000001 /* SemanticMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SemanticMemory.swift; sourceTree = "<group>"; };
 		BB0000690000000000000001 /* ObsidianView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObsidianView.swift; sourceTree = "<group>"; };
 		BB0000650000000000000001 /* DeviceAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAccess.swift; sourceTree = "<group>"; };
+		BB0000B10000000000000001 /* LivePlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePlan.swift; sourceTree = "<group>"; };
+		BB0000B20000000000000001 /* LiveDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDevice.swift; sourceTree = "<group>"; };
+		BB0000B30000000000000001 /* PhoneLiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLiveView.swift; sourceTree = "<group>"; };
 		BB0000660000000000000001 /* LocalPythonRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPythonRunner.swift; sourceTree = "<group>"; };
 		BB0000670000000000000001 /* PythonConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PythonConsoleView.swift; sourceTree = "<group>"; };
 		BB0000640000000000000001 /* ChatKeyboardLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatKeyboardLayout.swift; sourceTree = "<group>"; };
@@ -192,6 +198,9 @@
 				BB0000F10000000000000001 /* SemanticMemory.swift */,
 				BB0000690000000000000001 /* ObsidianView.swift */,
 				BB0000650000000000000001 /* DeviceAccess.swift */,
+				BB0000B10000000000000001 /* LivePlan.swift */,
+				BB0000B20000000000000001 /* LiveDevice.swift */,
+				BB0000B30000000000000001 /* PhoneLiveView.swift */,
 				BB0000660000000000000001 /* LocalPythonRunner.swift */,
 				BB0000670000000000000001 /* PythonConsoleView.swift */,
 				BB0000640000000000000001 /* ChatKeyboardLayout.swift */,
@@ -370,6 +379,9 @@
 				AA0000F10000000000000001 /* SemanticMemory.swift in Sources */,
 				AA0000690000000000000001 /* ObsidianView.swift in Sources */,
 				AA0000650000000000000001 /* DeviceAccess.swift in Sources */,
+				AA0000B10000000000000001 /* LivePlan.swift in Sources */,
+				AA0000B20000000000000001 /* LiveDevice.swift in Sources */,
+				AA0000B30000000000000001 /* PhoneLiveView.swift in Sources */,
 				AA0000660000000000000001 /* LocalPythonRunner.swift in Sources */,
 				AA0000670000000000000001 /* PythonConsoleView.swift in Sources */,
 				AA0000640000000000000001 /* ChatKeyboardLayout.swift in Sources */,
@@ -453,7 +465,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 29;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -465,7 +477,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.1.0;
 				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/../build-apple/llama.xcframework/ios-arm64", );
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				OTHER_LDFLAGS = (
@@ -488,7 +500,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = TensorFoldQwen4/TensorFoldQwen4.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 29;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -500,7 +512,7 @@
 					"$(inherited)",
 					"$(PROJECT_DIR)/../build/ios-lib",
 				);
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.1.0;
 				FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(PROJECT_DIR)/../build-apple/llama.xcframework/ios-arm64", );
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
 				OTHER_LDFLAGS = (
@@ -522,12 +534,12 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 29;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TensorFoldWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -542,12 +554,12 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 29;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TensorFoldWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.bobclawblaw.tensorfold-qwen4.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

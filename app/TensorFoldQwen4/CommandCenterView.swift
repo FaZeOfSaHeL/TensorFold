@@ -84,6 +84,7 @@ struct CommandCenterView: View {
             }
             Section {
                 example("/merke ", "Eine persönliche Notiz speichern")
+                example("/live ", "iPhone-Aktionen planen und live verfolgen")
                 example("/erinnere 10m ", "Erinnerung planen, auch mit h oder d")
                 example("/web ", "Einmalige Websuche mit Vorschau")
                 example("/deep ", "Deep Research mit Vergleich und Belegen")

@@ -1,6 +1,26 @@
 import Foundation
 
 func runCommandTests() {
+    precondition(ChatCommand.parse("/live Licht an")?.argument == "Licht an")
+    for kind in LiveInstruction.Kind.allCases {
+        let start = kind.onPage ? "Web https://example.org\n" : ""
+        let plan = try! LiveInstruction.parse(start + kind.example)
+        precondition(plan.last?.kind == kind)
+        precondition((try? LiveInstruction.parse(plan.map(\.line).joined(separator:"\n"))) == plan)
+    }
+    for bad in ["", "Scrolle runter", "Licht vielleicht", "Web file:///private", "Web https://name@beispiel.de",
+                "Öffne whatsapp://", "Nachricht Hallo | +123", "Termin X | 2027-02-31 13:15",
+                "Kopiere 12\u{202e}34", String(repeating:"Einstellungen\n", count:9)] {
+        precondition((try? LiveInstruction.parse(bad)) == nil, bad)
+    }
+    precondition((try? LiveInstruction.parse("Kurzbefehl Unbekannt",proposalFor:"Aktiviere Fokus")) == nil)
+    precondition((try? LiveInstruction.parse("Web https://example.org",proposalFor:"Zeig die News")) == nil)
+    let shortcut = try! LiveInstruction.parse("Kurzbefehl Büro & Musik | +1 & =x").first!
+    let parts = URLComponents(url:shortcut.destination!,resolvingAgainstBaseURL:false)!
+    precondition(parts.host == "run-shortcut" && parts.queryItems?.count == 3)
+    precondition(parts.queryItems?.last?.value == "+1 & =x")
+    precondition(LiveInstruction.date("2027-01-15 14:30") != nil)
+    print("LIVE_PLAN_OK")
     precondition(ChatCommand.parse("/funktionen")?.name == "/funktionen")
     precondition(TensorFoldFeatures.isHelp("Was kannst du alles?"))
     precondition(TensorFoldFeatures.isHelp("Was sind deine neuen Funktionen?"))

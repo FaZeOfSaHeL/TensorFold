@@ -848,7 +848,7 @@ private struct ChatScrollMetrics: Equatable {
 }
 
 private enum ChatSheet: String, Identifiable {
-    case history, queue, documents, speech, commands, knowledge, table, python, access, obsidian, quickWiki
+    case history, queue, documents, speech, commands, knowledge, table, python, access, obsidian, quickWiki, live
     var id: String { rawValue }
 }
 
@@ -864,6 +864,7 @@ struct ChatView: View {
     @State private var isPinnedToBottom = true
     @State private var isUserScrolling = false
     @State private var commandDraft = ""
+    @State private var liveRequest = ""
     @State private var originalID = UUID()
     @State private var proposal: String?
     @State private var tableSource = ""
@@ -905,6 +906,7 @@ struct ChatView: View {
                 case .quickWiki: NavigationStack { NotebookQuickCapture(page: notebookPage, seed: notebookSeed).toolbar { closeSheet } }
                 case .obsidian: NavigationStack { ObsidianView().toolbar { closeSheet } }
                 case .access: NavigationStack { DeviceAccessView().toolbar { closeSheet } }
+                case .live: NavigationStack { PhoneLiveView(seed: liveRequest, access: engine.deviceAccess) }
                 case .knowledge: NavigationStack { KnowledgeShelfView(initialQuery: knowledgeQuery) }
                 case .table: NavigationStack { TableAnalysisView(text: tableSource).toolbar { closeSheet } }
                 case .commands:
@@ -1027,6 +1029,11 @@ struct ChatView: View {
             if !engine.isTemporary {
                 Button { endEditing(); sheet = .obsidian } label: { Label("Obsidian", systemImage: "diamond") }
                 Button { endEditing(); notebookPage = "capture"; notebookSeed = ""; sheet = .quickWiki } label: { Label("Schnellerfassung", systemImage: "square.and.pencil") }
+                Button {
+                    endEditing()
+                    liveRequest = ChatCommand.parse(engine.composerDraft)?.argument ?? engine.composerDraft
+                    sheet = .live
+                } label: { Label("iPhone Live", systemImage: "hand.tap") }
                 Button { endEditing(); sheet = .access } label: { Label("Gerätezugriff", systemImage: "iphone") }
             }
             Button { sheet = .speech } label: { Label("Sprache und Diktat", systemImage: "waveform") }
@@ -1460,6 +1467,9 @@ struct ChatView: View {
             return
         }
         switch command.name {
+        case "/live":
+            liveRequest = command.argument
+            sheet = .live
         case "/notiz", "/obsidian", "/projekte", "/tag", "/woche":
             notebookPage = ["/notiz": "capture", "/projekte": "project", "/tag": "day", "/woche": "weekly"][command.name] ??
                 (command.argument.isEmpty ? "home" : "find")

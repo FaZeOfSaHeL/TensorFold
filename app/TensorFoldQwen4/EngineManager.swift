@@ -398,7 +398,7 @@ final class EngineManager: ObservableObject {
         let vault = knows ? "an für \(obsidian.sources.count) Vaults, semantisch \(obsidian.semantic ? "an" : "aus")" : "aus"
         let autoWiki = knows && obsidian.sources.contains { obsidian.automatic($0) }
         let toolMode = toolsEnabled && ggufSession == nil && deviceAccess.mode != .off
-        return "Modell \(label). Bildmodell \(modelHasVision && ggufSession == nil ? "ja" : "nein"). Webmodus \(searchMode.rawValue). Obsidian-Wissen \(vault). Wiki-Automatik \(autoWiki ? "für ausgewählte Vaults an" : "aus"). Gerätezugriff \(deviceAccess.mode.rawValue). Gerätewerkzeuge \(toolMode ? "je nach Freigabe" : "aus"). Python-Vorschläge \(pythonEnabled ? "an" : "aus")."
+        return "Modell \(label). Bildmodell \(modelHasVision && ggufSession == nil ? "ja" : "nein"). Webmodus \(searchMode.rawValue). Obsidian-Wissen \(vault). Wiki-Automatik \(autoWiki ? "für ausgewählte Vaults an" : "aus"). Gerätezugriff \(deviceAccess.mode.rawValue). /live \(toolsEnabled && deviceAccess.mode != .off ? "für geprüfte Schritte" : "aus"). Gerätewerkzeuge \(toolMode ? "je nach Freigabe" : "aus"). Python-Vorschläge \(pythonEnabled ? "an" : "aus")."
     }
 
     var taskRoute: String { isRemoteMode ? chatModelLabel + " · " + (pc.pairingID ?? "") : chatModelLabel }
@@ -1506,6 +1506,72 @@ final class EngineManager: ObservableObject {
         self.persistActiveThread()
         self.logBreadcrumb("compact_done summary_chars=\(sumResult.text.count) through=\(actualEnd)")
         return true
+    }
+
+    // Standalone, foreground-only local inference. No chat, files, tools, PC,
+    // web sources or memory are included. The result is only an editable plan.
+    func proposeLiveActions(_ question: String) async throws -> String {
+        guard isUnlocked, !isTemporary, !isRemoteMode, deviceAccess.mode != .off, toolsEnabled,
+              !isGenerating, canChat, !isLoadingModel, UIApplication.shared.applicationState == .active else {
+            throw LiveInstruction.Problem("Lade ein lokales Modell und aktiviere die Gerätewerkzeuge.")
+        }
+        let session = deviceAccess.session
+        let system = LiveInstruction.instructions + "\nOrtszeit " + LiveInstruction.dateText(Date())
+        let input = question.replacingOccurrences(of: "<|", with: "‹|")
+        isGenerating = true
+        statusBanner = "iPhone-Aktionen werden lokal geplant …"
+        defer {
+            activeTokenBox = nil
+            ggufStop = nil
+            hasActiveConversation = false
+            needsContextReplay = true
+            statusBanner = ""
+            isGenerating = false
+            refreshStats()
+        }
+        let text: String
+        if let model = ggufSession {
+            let stop = GGUFStop()
+            ggufStop = stop
+            let result = await workQueue.run {
+                Result {
+                    try model.generate(system: system, history: [], question: input,
+                                       maxTokens: 480, temperature: 0.1, stop: stop) { _ in }
+                }
+            }
+            let reply = try result.get()
+            guard !reply.limited else { throw LiveInstruction.Problem("Plan zu lang. Kürze deinen Auftrag.") }
+            text = reply.text
+        } else if let handle = handle {
+            let box = TokenCallbackBox { _, _ in }
+            activeTokenBox = box
+            let prompt = "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(input)<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            let output: String? = await workQueue.run {
+                let context = Unmanaged.passRetained(box).toOpaque()
+                defer {
+                    Unmanaged<TokenCallbackBox>.fromOpaque(context).release()
+                    _ = tf_qwen4_reset(handle)
+                }
+                var stats = TfQwen4GenStats()
+                var error = [CChar](repeating: 0, count: 512)
+                let rc: Int32 = prompt.withCString { ptr in
+                    var params = TfQwen4GenParams(prompt: ptr, system_prompt: nil, max_new_tokens: 480,
+                        temperature: 0.1, top_p: 0.9, top_k: 20, presence_penalty: 0,
+                        enable_thinking: 0, raw_prompt: 1, seed: 42)
+                    return tf_qwen4_generate_multimodal(handle, &params, nil, 0, 1, cTokenCallback,
+                                                        context, &stats, &error, error.count)
+                }
+                box.finish()
+                guard rc == 0, !box.cancelled, stats.generated_tokens < 480 else { return nil }
+                return box.rawAssistantText
+            }
+            guard let output else { throw LiveInstruction.Problem("Kein vollständiger Plan. Versuche einen kürzeren Auftrag.") }
+            text = output
+        } else { throw LiveInstruction.Problem("Kein lokales Modell geladen.") }
+        try Task.checkCancellation()
+        guard isUnlocked, session == deviceAccess.session, !isRemoteMode, !isTemporary, toolsEnabled,
+              deviceAccess.mode != .off, UIApplication.shared.applicationState == .active else { throw CancellationError() }
+        return text
     }
 
     func compactHistoryNow() {

@@ -9,7 +9,7 @@ struct ChatCommand {
         guard start.hasPrefix("/") else { return nil }
         let parts = start.split(maxSplits: 1, whereSeparator: \.isWhitespace)
         let key = String(parts[0]).lowercased()
-        guard ["/merke", "/erinnere", "/web", "/deep", "/wissen", "/diagramm", "/compact", "/hilfe", "/funktionen", "/aufgaben", "/python", "/notiz", "/obsidian", "/projekte", "/tag", "/woche"].contains(key) else { return nil }
+        guard ["/live", "/merke", "/erinnere", "/web", "/deep", "/wissen", "/diagramm", "/compact", "/hilfe", "/funktionen", "/aufgaben", "/python", "/notiz", "/obsidian", "/projekte", "/tag", "/woche"].contains(key) else { return nil }
         return Self(name: key, argument: parts.count == 2 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : "")
     }
 
@@ -55,6 +55,8 @@ enum TensorFoldFeatures {
         }
     }
     static let topics = [
+        Topic("iPhone live steuern", "iphone|handy|geratesteuer|vollzugriff|live-modus|kurzbefehl|fernsteuer|bediene|scrolle|taschenlampe|aktionen",
+              "Mit /live und einem Auftrag öffnest du iPhone Live. Das lokale Modell plant, du prüfst und startest. Webansicht, Suchen, Scrollen, Karten, Routen, Kalenderentwurf, Nachrichten- und Mailentwurf, Erinnerungen, Kopieren, Teilen, Licht und vorhandene Apple-Kurzbefehle. Kein Zugriff auf fremde App-Bildschirme. Versand manuell."),
         Topic("Obsidian und Gedächtnis", "obsidian|wiki|notiz|vault|wissens|wissen|gedachtn|merk|erinnerst|beleg|semantisch",
               "Globus → Obsidian → Vault als Wissen hinzufügen. Automatische lokale Suche kombiniert Begriffe und Bedeutung. Verwende nur mitgeschickte Auszüge und verweise mit [N1] usw. /wissen öffnet die Ablage, /merke einen Vorschlag. Wiki-Pflege ergänzt Quellen und Übersichten nach Prüfung, automatisch nur nach Freigabe je Vault. Raw bleibt erhalten."),
         Topic("Projekte, Planung und Graph", "dashboard|projekt|plan|termin|aufgab|woche|heute|kanban|graph|canvas|bases|finanz|rechnung|karte|ort |person|entscheidung|folien|entwickl|verknupf",

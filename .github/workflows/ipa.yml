@@ -158,8 +158,8 @@ jobs:
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = org.bobclawblaw.tensorfold-qwen4.widgets
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.widgetkit-extension
-          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 28
-          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.0.2
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 29
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 1.1.0
           # Sign a throwaway copy in dependency order. The IPA remains unsigned.
           trial="$RUNNER_TEMP/SignTest.app"
           ditto "$app" "$trial"
@@ -168,8 +168,8 @@ jobs:
           codesign -f -s - --timestamp=none "$trial"
           codesign --verify --deep --strict --verbose=2 "$trial"
           echo "NESTED_CODESIGN_TESTS_OK"
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.0.2"
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "28"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "1.1.0"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "29"
           test -s "$app/Assets.car"
           plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist" | grep -Fx AppIcon
           exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
@@ -181,7 +181,7 @@ jobs:
           checksum=$(shasum -a 256 TensorFoldQwen4-unsigned.ipa)
           echo "$checksum"
           {
-            echo '### TensorFold 1.0.2 (28) · SHA-256'
+            echo '### TensorFold 1.1.0 (29) · SHA-256'
             echo
             printf '    %s\n' "$checksum"
           } >> "$GITHUB_STEP_SUMMARY"

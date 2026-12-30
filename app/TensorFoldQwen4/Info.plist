@@ -45,7 +45,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Fotos für die Bildanalyse aufnehmen.</string>
+	<string>Fotos für die Bildanalyse aufnehmen und auf Wunsch die Taschenlampe in iPhone Live steuern.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Fotos für die lokale Bildanalyse oder Texterkennung auswählen.</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -53,9 +53,9 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Wandle Sprache in Text für den Chat um.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Termine nach deiner Bestätigung lesen.</string>
+	<string>Termine nach deiner Freigabe lesen oder im Kalenderdialog vorbereiten.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Termine nach deiner Bestätigung lesen.</string>
+	<string>Termine nach deiner Freigabe lesen oder im Kalenderdialog vorbereiten.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Erinnerungen nach deiner Bestätigung erstellen.</string>
 	<key>NSRemindersUsageDescription</key>

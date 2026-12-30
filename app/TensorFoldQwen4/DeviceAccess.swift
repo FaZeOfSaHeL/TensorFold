@@ -243,6 +243,15 @@ private struct DeviceAccessPanel: View {
     var body: some View {
         List {
             scope
+            if !engine.isTemporary {
+                Section {
+                    NavigationLink { PhoneLiveView(seed: "", access: access) } label: {
+                        Label("iPhone Live", systemImage: "hand.tap")
+                    }
+                } footer: {
+                    Text("Aktionen lokal planen, prüfen und im Vordergrund verfolgen. Für andere Apps stehen iOS-Übergaben und deine Kurzbefehle bereit.")
+                }
+            }
             files
             services
             tools
